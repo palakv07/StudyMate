@@ -1,0 +1,5 @@
+backend/
+scripts/
+.venv/
+venv/
+*.py
