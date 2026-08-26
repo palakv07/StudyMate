@@ -1,4 +1,4 @@
-# AI StudyMate
+# StudyMate
 
 AI StudyMate is an AI-powered LeetCode study assistant for Windows. It tracks solved problems, syncs progress to **Google Sheets** and **Notion**, analyzes your weak topics with **Coral SQL**, recommends problems with **Gemini**, and can schedule study sessions into **Google Calendar**.
 
