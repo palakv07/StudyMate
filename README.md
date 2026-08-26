@@ -111,7 +111,7 @@ python scripts\setup_google_sheet.py
 
 ## Notion setup
 
-1. Create a Notion integration at https://www.notion.so/my-integrations. [sample notion sheet](https://app.notion.com/p/37de5faf8e7c83599ce9012e0bfcae7d?v=366e5faf8e7c83199d2408bfc0595d36)
+1. Create a Notion integration at https://www.notion.so/my-integrations.
 2. Create a database with these properties:
    - **Problem Name** (title)
    - **Topic** (text)
@@ -120,6 +120,7 @@ python scripts\setup_google_sheet.py
    - **Time Taken** (number)
    - **Date** (date)
    - **Platform** (select: LeetCode)
+   [Sample notion sheet](https://app.notion.com/p/37de5faf8e7c83599ce9012e0bfcae7d?v=366e5faf8e7c83199d2408bfc0595d36)
 3. Share the database with your integration.
 4. Put the database ID into `NOTION_DATABASE_ID`.
 5. Verify the integration:
