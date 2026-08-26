@@ -96,6 +96,7 @@ python scripts\setup_google_sheet.py
 ```
 
 6. If necessary, open the spreadsheet URL printed by the script and share the sheet with the service account email as Editor.
+- [Sample Google sheet](https://docs.google.com/spreadsheets/d/1ImCpmKlE1EMQuX1eMdgtiLKhuvkij-hNDaBx3AZK2LI/edit)
 
 ### Auto-created sheet columns
 
