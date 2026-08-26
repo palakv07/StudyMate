@@ -111,7 +111,7 @@ python scripts\setup_google_sheet.py
 
 ## Notion setup
 
-1. Create a Notion integration at https://www.notion.so/my-integrations.
+1. Create a Notion integration at https://www.notion.so/my-integrations. [sample notion sheet](https://app.notion.com/p/37de5faf8e7c83599ce9012e0bfcae7d?v=366e5faf8e7c83199d2408bfc0595d36)
 2. Create a database with these properties:
    - **Problem Name** (title)
    - **Topic** (text)
@@ -229,6 +229,9 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
 ---
+
+## Youtube
+- https://youtu.be/lRFkDgFjvaU
 
 ## License
 
