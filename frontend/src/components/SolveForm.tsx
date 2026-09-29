@@ -35,14 +35,14 @@ export default function SolveForm({ onSuccess }: Props) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-700 bg-slate-900/80 p-6 shadow-xl">
-      <h2 className="mb-4 text-lg font-semibold text-white">Mark Solved</h2>
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <h2 className="mb-4 text-lg font-semibold text-slate-900">Mark Solved</h2>
       <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 sm:col-span-2">
           <span className="text-sm text-slate-400">Problem name</span>
           <input
             required
-            className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-white"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
             placeholder="Coin Change"
             value={form.problem}
             onChange={(e) => setForm({ ...form, problem: e.target.value })}
@@ -51,7 +51,7 @@ export default function SolveForm({ onSuccess }: Props) {
         <label className="flex flex-col gap-1">
           <span className="text-sm text-slate-400">Topic</span>
           <select
-            className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
             value={form.topic}
             onChange={(e) => setForm({ ...form, topic: e.target.value })}
           >
@@ -65,7 +65,7 @@ export default function SolveForm({ onSuccess }: Props) {
         <label className="flex flex-col gap-1">
           <span className="text-sm text-slate-400">Difficulty</span>
           <select
-            className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
             value={form.difficulty}
             onChange={(e) => setForm({ ...form, difficulty: e.target.value })}
           >
@@ -82,7 +82,7 @@ export default function SolveForm({ onSuccess }: Props) {
             type="number"
             min={1}
             required
-            className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
             value={form.time_taken}
             onChange={(e) =>
               setForm({ ...form, time_taken: parseInt(e.target.value, 10) || 1 })

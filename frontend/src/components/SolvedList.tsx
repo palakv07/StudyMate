@@ -5,7 +5,7 @@ export default function SolvedList({ problems }: { problems: Problem[] }) {
   const solved = problems.filter(isProblemSolved);
 
   return (
-    <section className="rounded-2xl border border-slate-700 bg-slate-900/80 p-6">
+    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="mb-4 text-lg font-semibold">
         Solved Questions ({solved.length})
       </h2>
@@ -28,7 +28,7 @@ export default function SolvedList({ problems }: { problems: Problem[] }) {
             <tbody>
               {solved.map((p) => (
                 <tr key={p.problem} className="border-t border-slate-800">
-                  <td className="py-2 font-medium text-white">{p.problem}</td>
+                  <td className="py-2 font-medium text-slate-900">{p.problem}</td>
                   <td className="py-2 text-slate-400">{p.topic}</td>
                   <td className="py-2 text-slate-400">{p.status}</td>
                   <td className="py-2 text-slate-400">{p.time_taken || "—"}m</td>

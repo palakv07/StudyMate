@@ -36,18 +36,18 @@ export default function StatsCards({
   return (
     <div className="space-y-3">
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-700 bg-gradient-to-br from-brand-700/40 to-slate-900 p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-400">Solved</p>
-          <p className="text-3xl font-bold text-white">{solved}</p>
+          <p className="text-3xl font-bold text-slate-900">{solved}</p>
           <p className="mt-1 text-xs text-slate-500">of {total} in sheet</p>
         </div>
-        <div className="rounded-2xl border border-slate-700 bg-slate-900/80 p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-400">Total problems</p>
-          <p className="text-3xl font-bold text-white">{total}</p>
+          <p className="text-3xl font-bold text-slate-900">{total}</p>
         </div>
-        <div className="rounded-2xl border border-slate-700 bg-slate-900/80 p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-400">Top topic</p>
-          <p className="text-xl font-bold text-white">
+          <p className="text-xl font-bold text-slate-900">
             {topTopic ? topTopic[0] : "—"}
           </p>
         </div>

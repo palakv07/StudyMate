@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: studymate-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: NOTION_API_KEY
+        sync: false
+      - key: NOTION_DATABASE_ID
+        sync: false
+      - key: GOOGLE_CREDENTIALS_PATH
+        value: credentials.json
+      - key: GOOGLE_SHEET_NAME
+        value: "AI StudyMate LeetCode Progress"
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OAUTHLIB_INSECURE_TRANSPORT
+        value: "1"
+
+  - type: web
+    name: studymate-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          name: studymate-backend
+          type: web
+          property: host
