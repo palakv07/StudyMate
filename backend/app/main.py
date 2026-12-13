@@ -74,10 +74,23 @@ def health():
     from app.ai.transcribe import is_available as transcription_available
     from app.services.sheets_service import get_sheets_service
 
+    sheets_ok = get_sheets_service().is_configured()
+    voice_ok = transcription_available()
+
+    hints: list[str] = []
+    if not sheets_ok:
+        hints.append(
+            "Google Sheets is not configured: set GOOGLE_CREDENTIALS_JSON to the full service-account JSON "
+            "(one line). A credentials.json file is not available on hosted servers."
+        )
+    if not voice_ok:
+        hints.append("Optional: set GEMINI_API_KEY to enable AI advice and server-side voice transcription.")
+
     return {
         "status": "ok",
         "service": "AI StudyMate",
         "version": VERSION,
-        "sheets_configured": get_sheets_service().is_configured(),
-        "voice_transcription": transcription_available(),
+        "sheets_configured": sheets_ok,
+        "voice_transcription": voice_ok,
+        "hints": hints,
     }

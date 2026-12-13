@@ -165,3 +165,88 @@ def test_solve_request_validation():
         SolveRequest(problem="x", topic="DP", difficulty="impossible", time_taken=20)
     with pytest.raises(Exception):
         SolveRequest(problem="   ", topic="DP", difficulty="Easy", time_taken=20)
+
+
+# ---- Gemini model selection (models get retired every few months) -------------------------
+class _FakeModel:
+    def __init__(self, name, actions=("generateContent",)):
+        self.name, self.supported_actions = name, list(actions)
+
+
+class _FakeModels:
+    def __init__(self, names, behaviours=None):
+        self._names, self.behaviours, self.calls = names, behaviours or {}, []
+
+    def list(self):
+        return [m if isinstance(m, _FakeModel) else _FakeModel(m) for m in self._names]
+
+    def generate_content(self, model, contents):
+        self.calls.append(model)
+        outcome = self.behaviours.get(model, "ok")
+        if outcome != "ok":
+            raise RuntimeError(outcome)
+
+        class R:
+            text = f"answer from {model}"
+
+        return R()
+
+
+class _FakeClient:
+    def __init__(self, names, behaviours=None):
+        self.models = _FakeModels(names, behaviours)
+
+
+def _fresh_cache():
+    from app.ai import gemini_agent
+
+    gemini_agent._discovered.update(at=0.0, names=[])
+    return gemini_agent
+
+
+def test_candidate_models_discovers_newest_stable_flash_first(monkeypatch):
+    ga = _fresh_cache()
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    client = _FakeClient([
+        "models/gemini-2.0-flash", "models/gemini-3.5-flash-lite", "models/gemini-3.7-flash",
+        "models/gemini-3.7-flash-preview", "models/gemini-3.6-flash-image", "models/gemini-3.6-flash",
+        "models/gemini-3.7-pro", _FakeModel("models/gemini-3.9-flash", actions=["embedContent"]),
+    ])
+    models = ga.candidate_models(client)
+    assert models[:3] == ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    assert "gemini-3.9-flash" not in models and "gemini-3.7-flash-preview" not in models
+
+
+def test_candidate_models_env_override_first_and_static_fallback(monkeypatch):
+    ga = _fresh_cache()
+    monkeypatch.setenv("GEMINI_MODEL", "my-pinned-model")
+    broken = _FakeClient([])
+    broken.models.list = lambda: (_ for _ in ()).throw(RuntimeError("list failed"))
+    models = ga.candidate_models(broken)
+    assert models[0] == "my-pinned-model" and "gemini-3.5-flash" in models  # discovery failure is tolerated
+
+
+def test_call_gemini_skips_retired_and_quota_models(monkeypatch):
+    ga = _fresh_cache()
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    client = _FakeClient(
+        ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"],
+        {
+            "gemini-3.7-flash": "404 NOT_FOUND. This model is no longer available",
+            "gemini-3.6-flash": "429 RESOURCE_EXHAUSTED quota",
+        },
+    )
+    import google.genai as genai
+
+    monkeypatch.setattr(genai, "Client", lambda api_key: client)
+    out = ga._call_gemini("k", [{"topic": "DP", "avg_weakness": 50}], [{"problem": "Coin Change"}], {})
+    assert out == "answer from gemini-3.5-flash"
+    assert client.models.calls == ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"]
+
+
+def test_transcribe_friendly_errors():
+    from app.ai.transcribe import _friendly_error
+
+    assert "GEMINI_MODEL" in _friendly_error(RuntimeError("404 NOT_FOUND no longer available"))
+    assert "quota" in _friendly_error(RuntimeError("429 RESOURCE_EXHAUSTED")).lower()
+    assert "GEMINI_API_KEY" in _friendly_error(RuntimeError("403 API key not valid"))
