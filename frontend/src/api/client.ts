@@ -128,13 +128,88 @@ export async function fetchProblems(): Promise<Problem[]> {
   return data.problems || [];
 }
 
-export async function checkBackendHealth(): Promise<boolean> {
-  try {
-    const res = await apiFetch("/health", {}, DEFAULT_TIMEOUT_MS);
-    return res.ok;
-  } catch {
-    return false;
+export type HealthResult = {
+  ok: boolean;
+  /** Human-readable explanation when ok is false. */
+  reason?: string;
+  /** Retrying will not help (wrong URL, blocked content, ...). */
+  fatal?: boolean;
+  details?: { sheets_configured?: boolean; voice_transcription?: boolean; version?: string };
+};
+
+/** One health probe that explains *why* it failed instead of just returning false. */
+export async function probeBackend(timeoutMs = 20_000): Promise<HealthResult> {
+  const pageIsHttps = typeof location !== "undefined" && location.protocol === "https:";
+  const pageIsLocal = typeof location !== "undefined" && ["localhost", "127.0.0.1"].includes(location.hostname);
+  const apiIsLocal = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(API_BASE);
+
+  if (pageIsHttps && API_BASE.startsWith("http://") && !apiIsLocal) {
+    return { ok: false, fatal: true, reason: `This page is HTTPS but the API URL (${API_BASE}) is HTTP, so the browser blocks it. Use an https:// URL.` };
   }
+  if (!pageIsLocal && apiIsLocal) {
+    return { ok: false, fatal: true, reason: `VITE_API_URL was not set when this site was built, so it points at ${API_BASE}. Set VITE_API_URL to your backend URL and redeploy the frontend.` };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE}/health`, { signal: controller.signal, cache: "no-store" });
+    if (res.ok) {
+      const details = await res.json().catch(() => ({}));
+      return { ok: true, details };
+    }
+    if (res.status === 404) {
+      return { ok: false, fatal: true, reason: `The server at ${API_BASE} answered, but it has no /health route. VITE_API_URL may point at the wrong service.` };
+    }
+    if ([502, 503, 504].includes(res.status)) {
+      return { ok: false, reason: `The server is starting up or temporarily unavailable (HTTP ${res.status}).` };
+    }
+    return { ok: false, reason: `The server responded with HTTP ${res.status}. Check the backend logs.` };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return { ok: false, reason: `No response within ${Math.round(timeoutMs / 1000)}s. The server may still be waking up.` };
+    }
+    return { ok: false, reason: "The browser could not connect. The server may be down or still starting, the URL may be wrong, or CORS may be blocking the request." };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Probe repeatedly so a sleeping free-tier server (Render cold start can exceed a minute)
+ * has time to wake up instead of being reported as "unreachable" after one try.
+ */
+export async function waitForBackend(
+  onAttempt?: (attempt: number, max: number) => void,
+  maxAttempts = 6
+): Promise<HealthResult> {
+  let last: HealthResult = { ok: false, reason: "Unknown error" };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    onAttempt?.(attempt, maxAttempts);
+    const startedAt = Date.now();
+    last = await probeBackend();
+    if (last.ok || last.fatal) return last;
+    if (attempt < maxAttempts) await sleep(Math.max(0, 5000 - (Date.now() - startedAt)));
+  }
+  return last;
+}
+
+/** Kept for callers that only need a boolean. */
+export async function checkBackendHealth(): Promise<boolean> {
+  return (await probeBackend()).ok;
+}
+
+/** Server-side speech-to-text (needs GEMINI_API_KEY on the backend). `wav` must be audio/wav. */
+export async function transcribeAudio(wav: Blob): Promise<string> {
+  const res = await apiFetch("/voice/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav }, 45_000);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(detailToMessage(body?.detail, `Transcription failed (${res.status})`), res.status);
+  }
+  const data = (await res.json()) as { text?: string };
+  return (data.text || "").trim();
 }
 
 export const getCalendarAuthUrl = () =>
