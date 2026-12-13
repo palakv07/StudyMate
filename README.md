@@ -258,3 +258,25 @@ The same checks run on every pull request via GitHub Actions (`.github/workflows
 ## Deployment
 
 The repository does not contain a hosting-provider deployment manifest or a hard-coded production API URL. Configure the frontend API URL in your hosting provider's environment settings when creating a new deployment. See the project setup instructions above for local development.
+
+
+## Troubleshooting
+
+**"Can't reach the backend"**
+The banner now says *why*. On a free hosting plan the server sleeps when idle and can take a minute or two to wake,
+so the app retries for up to ~2 minutes before giving up. If it still fails:
+
+| Reason shown | What to check |
+|--------------|---------------|
+| "VITE_API_URL was not set when this site was built" | Set `VITE_API_URL` on the frontend host to your backend URL and **redeploy the frontend** (Vite bakes it in at build time). |
+| "no /health route" | `VITE_API_URL` points at the wrong service. |
+| "HTTP 502/503" | Backend is still booting or crashed: check its logs. |
+| "browser could not connect" | Server down, wrong URL, or CORS. If you set `CORS_ORIGINS`, it must include your frontend's URL. |
+
+Open `<your backend URL>/health` in a browser. It should return `{"status":"ok", ...}` and shows whether Google
+credentials (`sheets_configured`) and server-side voice (`voice_transcription`) are set up.
+
+**Microphone: "speech-recognition service could not connect"**
+Chrome's built-in speech recognition talks to Google's servers, which some browsers (Brave, some Chromium builds)
+and networks (VPNs, firewalls) block. StudyMate now falls back automatically: tap the mic, speak, tap again to send,
+and the audio is transcribed by the backend. This needs `GEMINI_API_KEY` set on the backend. Typing always works.

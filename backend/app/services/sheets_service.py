@@ -118,6 +118,10 @@ class SheetsService:
         self._lock = threading.RLock()
         self._url = ""
 
+    def is_configured(self) -> bool:
+        """True if Google credentials are available (does not contact Google)."""
+        return bool(env("GOOGLE_CREDENTIALS_JSON")) or self.creds_file.exists()
+
     # ------------------------------------------------------------------ auth
     def _credentials_info(self) -> dict[str, Any]:
         creds_json = env("GOOGLE_CREDENTIALS_JSON")

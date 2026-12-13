@@ -13,9 +13,9 @@ import {
   type StudyTask,
 } from "../../data/studyData";
 import { recognizeIntent } from "../../services/intentRouter";
-import { voiceService } from "../../services/voiceService";
+import { voiceService, type RecordingHandle } from "../../services/voiceService";
 import { computeStreak, countSolvedToday, strongTopics } from "../../utils/stats";
-import type { Problem, RecommendResponse, Stats } from "../../api/client";
+import { transcribeAudio, type Problem, type RecommendResponse, type Stats } from "../../api/client";
 import {
   ProgressCard,
   RecommendationCard,
@@ -56,6 +56,12 @@ export default function VoiceAssistant({
   const [inputMessage, setInputMessage] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
+  // When the browser's own speech service is unavailable/blocked we record audio ourselves
+  // and transcribe it on the backend instead (starts enabled for browsers with no Web Speech, e.g. Firefox).
+  const [useServerStt, setUseServerStt] = useState(
+    () => !voiceService.isSpeechSupported() && voiceService.isRecordingSupported()
+  );
+  const recorderRef = useRef<RecordingHandle | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [focusToday, setFocusToday] = useState(() => getFocusMinutesToday());
 
@@ -91,6 +97,7 @@ export default function VoiceAssistant({
       if (replyTimer.current) window.clearTimeout(replyTimer.current);
       voiceService.stopListening();
       voiceService.stopSpeaking();
+      recorderRef.current?.cancel();
     },
     []
   );
@@ -350,8 +357,61 @@ export default function VoiceAssistant({
     ]
   );
 
+  // --- Server-side transcription fallback ---------------------------------------------
+  const finishServerRecording = useCallback(async () => {
+    const rec = recorderRef.current;
+    if (!rec) return;
+    recorderRef.current = null;
+    setIsListening(false);
+    setAssistantState("THINKING");
+    try {
+      const wav = await rec.stop();
+      const text = await transcribeAudio(wav);
+      if (!text) {
+        setSpeechError("I couldn't make out any speech. Tap the mic and try again, or type your command.");
+        setAssistantState("IDLE");
+        return;
+      }
+      setTranscript(text);
+      processQuery(text);
+    } catch (e) {
+      setSpeechError(e instanceof Error ? e.message : "Transcription failed. You can type your command instead.");
+      setAssistantState("IDLE");
+    }
+  }, [processQuery]);
+
+  const finishRecordingRef = useRef(finishServerRecording);
+  finishRecordingRef.current = finishServerRecording;
+
+  const toggleServerRecording = async () => {
+    if (recorderRef.current) {
+      await finishServerRecording(); // second tap = stop and send
+      return;
+    }
+    setSpeechError(null);
+    setTranscript("");
+    try {
+      recorderRef.current = await voiceService.startRecording(12000, () => void finishRecordingRef.current());
+      setIsListening(true);
+      setAssistantState("LISTENING");
+    } catch (e) {
+      const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
+      setSpeechError(
+        denied
+          ? "Microphone access was blocked. Allow it for this site in your browser settings, or type your command."
+          : "Couldn't start the microphone. Check that one is connected, or type your command."
+      );
+      setIsListening(false);
+      setAssistantState("IDLE");
+    }
+  };
+
   // Speech Recognition Toggle
   const toggleListening = () => {
+    if (useServerStt) {
+      void toggleServerRecording();
+      return;
+    }
     if (isListening) {
       voiceService.stopListening();
       setIsListening(false);
@@ -372,10 +432,18 @@ export default function VoiceAssistant({
           processQuery(text);
         }
       },
-      onError: (err) => {
+      onError: (err, code) => {
         setIsListening(false);
         setAssistantState("IDLE");
-        setSpeechError(err);
+        const canFallBack = (code === "network" || code === "unsupported") && voiceService.isRecordingSupported();
+        if (canFallBack) {
+          setUseServerStt(true);
+          setSpeechError(
+            "Your browser's speech service couldn't connect (common in Brave, some Chromium builds, or behind a VPN/firewall), so I've switched to StudyMate's own transcription. Tap the mic, speak, then tap it again to send."
+          );
+        } else {
+          setSpeechError(err);
+        }
       },
       onEnd: () => {
         setIsListening(false);

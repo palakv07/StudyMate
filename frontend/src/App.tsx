@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   API_BASE,
-  checkBackendHealth,
   fetchProblems,
   fetchRecommendations,
   fetchStats,
+  waitForBackend,
   type Problem,
   type RecommendResponse,
   type Stats,
@@ -24,6 +24,8 @@ export default function App() {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [recs, setRecs] = useState<RecommendResponse | null>(null);
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
+  const [backendReason, setBackendReason] = useState<string | null>(null);
+  const [wakeAttempt, setWakeAttempt] = useState<{ n: number; max: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,10 +40,15 @@ export default function App() {
     setLoadError(null);
     setRecError(null);
 
-    const healthy = await checkBackendHealth();
+    setBackendReason(null);
+    const health = await waitForBackend((n, max) => {
+      if (isCurrent()) setWakeAttempt({ n, max });
+    });
     if (!isCurrent()) return;
-    setBackendUp(healthy);
-    if (!healthy) {
+    setWakeAttempt(null);
+    setBackendUp(health.ok);
+    if (!health.ok) {
+      setBackendReason(health.reason ?? null);
       setLoading(false);
       return;
     }
@@ -119,15 +126,17 @@ export default function App() {
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6">
         {loading && backendUp === null && (
           <div className="alert alert-info" role="status">
-            Connecting to the server… if it has been idle on a free plan this can take up to a minute.
+            {wakeAttempt && wakeAttempt.n > 1
+              ? `Waking up the server… (try ${wakeAttempt.n} of ${wakeAttempt.max}). Free hosting puts servers to sleep after a few idle minutes, and waking one can take a minute or two.`
+              : "Connecting to the server…"}
           </div>
         )}
 
         {backendUp === false && (
           <div className="alert alert-warn items-center justify-between" role="alert">
             <span>
-              <strong>Can't reach the backend</strong> at <code className="rounded bg-amber-100 px-1">{API_BASE}</code>. Showing sample data in the voice assistant;
-              the dashboard needs the server.
+              <strong>Can't reach the backend</strong> at <code className="rounded bg-amber-100 px-1">{API_BASE}</code>.
+              {backendReason ? ` ${backendReason}` : ""} Showing sample data in the voice assistant; the dashboard needs the server.
             </span>
             <button type="button" onClick={refresh} className="btn shrink-0 !py-1">Retry</button>
           </div>

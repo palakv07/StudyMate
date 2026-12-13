@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 from app.config import env  # noqa: E402
-from app.routes import calendar, recommend, solve, stats  # noqa: E402
+from app.routes import calendar, recommend, solve, stats, voice  # noqa: E402
 
 logger = logging.getLogger("studymate")
 
@@ -59,8 +59,25 @@ app.include_router(solve.router, tags=["solve"])
 app.include_router(recommend.router, tags=["recommend"])
 app.include_router(stats.router, tags=["stats"])
 app.include_router(calendar.router, tags=["calendar"])
+app.include_router(voice.router, tags=["voice"])
 
 
-@app.get("/health")
+@app.get("/")
+def root():
+    """Friendly landing response so opening the bare URL (or a platform ping) isn't a 404."""
+    return {"service": "AI StudyMate API", "version": VERSION, "docs": "/docs", "health": "/health"}
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
-    return {"status": "ok", "service": "AI StudyMate", "version": VERSION}
+    """Cheap liveness check. Never touches Google/Notion so it answers as soon as the app boots."""
+    from app.ai.transcribe import is_available as transcription_available
+    from app.services.sheets_service import get_sheets_service
+
+    return {
+        "status": "ok",
+        "service": "AI StudyMate",
+        "version": VERSION,
+        "sheets_configured": get_sheets_service().is_configured(),
+        "voice_transcription": transcription_available(),
+    }
