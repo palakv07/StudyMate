@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
-from app.ai.gemini_agent import GEMINI_MODELS, _is_model_not_found, _is_quota_error
+from app.ai.gemini_agent import _is_model_not_found, _is_quota_error, candidate_models
 from app.config import env
 
 TRANSCRIBE_TIMEOUT_SECONDS = 25
@@ -42,9 +42,23 @@ def transcribe_audio(data: bytes, mime_type: str = "audio/wav") -> str:
     except TranscriptionUnavailable:
         raise
     except Exception as exc:
-        raise TranscriptionUnavailable(f"Transcription failed: {exc}") from exc
+        raise TranscriptionUnavailable(_friendly_error(exc)) from exc
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _friendly_error(exc: Exception) -> str:
+    if _is_quota_error(exc):
+        return "Gemini's free quota is used up for now. Try again later, or type your command."
+    if _is_model_not_found(exc):
+        return (
+            "None of the Gemini models I tried are available to your API key. "
+            "Set GEMINI_MODEL on the backend to a current model (see ai.google.dev/gemini-api/docs/models)."
+        )
+    msg = str(exc).lower()
+    if "api key" in msg or "401" in msg or "403" in msg or "permission" in msg:
+        return "Gemini rejected the API key. Check GEMINI_API_KEY on the backend."
+    return f"Transcription failed: {exc}"
 
 
 def _call_gemini(api_key: str, data: bytes, mime_type: str) -> str:
@@ -54,7 +68,7 @@ def _call_gemini(api_key: str, data: bytes, mime_type: str) -> str:
     client = genai.Client(api_key=api_key)
     audio = types.Part.from_bytes(data=data, mime_type=mime_type)
     last_error: Exception | None = None
-    for model in GEMINI_MODELS:
+    for model in candidate_models(client):
         try:
             response = client.models.generate_content(model=model, contents=[PROMPT, audio])
             return (response.text or "").strip().strip('"')

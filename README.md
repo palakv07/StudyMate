@@ -280,3 +280,20 @@ credentials (`sheets_configured`) and server-side voice (`voice_transcription`) 
 Chrome's built-in speech recognition talks to Google's servers, which some browsers (Brave, some Chromium builds)
 and networks (VPNs, firewalls) block. StudyMate now falls back automatically: tap the mic, speak, tap again to send,
 and the audio is transcribed by the backend. This needs `GEMINI_API_KEY` set on the backend. Typing always works.
+
+
+## Render environment variables (backend service)
+
+| Key | Value | Notes |
+|-----|-------|-------|
+| `GOOGLE_CREDENTIALS_JSON` | the **entire** service-account JSON on one line | **Required.** `credentials.json` does not exist on Render, so `GOOGLE_CREDENTIALS_PATH` does nothing there. Make it one line with `python3 -c "import json;print(json.dumps(json.load(open('credentials.json'))))"` |
+| `GOOGLE_SHEET_ID` | id from the sheet URL | Share the sheet with the `client_email` in the JSON as **Editor** |
+| `GEMINI_API_KEY` | your key | Optional: AI advice + microphone fallback |
+| `GEMINI_MODEL` | e.g. `gemini-3.5-flash` | Optional: leave empty to auto-select |
+| `NOTION_API_KEY`, `NOTION_DATABASE_ID` | | Optional |
+
+Not needed on Render: `API_BASE_URL` (unused), `OAUTHLIB_INSECURE_TRANSPORT` (only for plain-http local dev; the app sets it itself when needed), `GOOGLE_CREDENTIALS_PATH`.
+
+Frontend (static site): `VITE_API_URL=https://<your-backend>.onrender.com`. It is baked in at build time, so **redeploy the frontend after changing it**.
+
+Check it worked: open `https://<your-backend>.onrender.com/health`. You want `"sheets_configured": true`. The `hints` list says what is still missing.

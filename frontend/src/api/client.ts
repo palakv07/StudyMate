@@ -134,7 +134,7 @@ export type HealthResult = {
   reason?: string;
   /** Retrying will not help (wrong URL, blocked content, ...). */
   fatal?: boolean;
-  details?: { sheets_configured?: boolean; voice_transcription?: boolean; version?: string };
+  details?: { sheets_configured?: boolean; voice_transcription?: boolean; version?: string; hints?: string[] };
 };
 
 /** One health probe that explains *why* it failed instead of just returning false. */
@@ -177,23 +177,30 @@ export async function probeBackend(timeoutMs = 20_000): Promise<HealthResult> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** How long to keep retrying while a sleeping free-tier server wakes up (they can take 1-3 minutes). */
+export const WAKE_WINDOW_MS = 180_000;
+
 /**
- * Probe repeatedly so a sleeping free-tier server (Render cold start can exceed a minute)
- * has time to wake up instead of being reported as "unreachable" after one try.
+ * Probe repeatedly until the server answers or `maxWaitMs` has passed.
+ *
+ * The window is time-based on purpose: while a free-tier host is waking, its proxy answers
+ * instantly with a page that has no CORS headers, so every probe fails *fast*. A fixed number of
+ * attempts would give up after seconds; waiting on the clock does not.
  */
 export async function waitForBackend(
-  onAttempt?: (attempt: number, max: number) => void,
-  maxAttempts = 6
+  onAttempt?: (attempt: number, elapsedMs: number, maxMs: number) => void,
+  maxWaitMs = WAKE_WINDOW_MS
 ): Promise<HealthResult> {
+  const startedAt = Date.now();
   let last: HealthResult = { ok: false, reason: "Unknown error" };
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    onAttempt?.(attempt, maxAttempts);
-    const startedAt = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    onAttempt?.(attempt, Date.now() - startedAt, maxWaitMs);
+    const probeStart = Date.now();
     last = await probeBackend();
     if (last.ok || last.fatal) return last;
-    if (attempt < maxAttempts) await sleep(Math.max(0, 5000 - (Date.now() - startedAt)));
+    if (Date.now() - startedAt + 4000 >= maxWaitMs) return last;
+    await sleep(Math.max(0, 4000 - (Date.now() - probeStart)));
   }
-  return last;
 }
 
 /** Kept for callers that only need a boolean. */

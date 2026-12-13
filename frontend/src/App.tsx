@@ -5,6 +5,7 @@ import {
   fetchRecommendations,
   fetchStats,
   waitForBackend,
+  type HealthResult,
   type Problem,
   type RecommendResponse,
   type Stats,
@@ -25,7 +26,8 @@ export default function App() {
   const [recs, setRecs] = useState<RecommendResponse | null>(null);
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
   const [backendReason, setBackendReason] = useState<string | null>(null);
-  const [wakeAttempt, setWakeAttempt] = useState<{ n: number; max: number } | null>(null);
+  const [wakeProgress, setWakeProgress] = useState<{ elapsedMs: number; maxMs: number } | null>(null);
+  const [backendInfo, setBackendInfo] = useState<HealthResult["details"] & { hints?: string[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,11 +43,12 @@ export default function App() {
     setRecError(null);
 
     setBackendReason(null);
-    const health = await waitForBackend((n, max) => {
-      if (isCurrent()) setWakeAttempt({ n, max });
+    const health = await waitForBackend((_n, elapsedMs, maxMs) => {
+      if (isCurrent()) setWakeProgress({ elapsedMs, maxMs });
     });
     if (!isCurrent()) return;
-    setWakeAttempt(null);
+    setWakeProgress(null);
+    setBackendInfo((health.details as typeof backendInfo) ?? null);
     setBackendUp(health.ok);
     if (!health.ok) {
       setBackendReason(health.reason ?? null);
@@ -81,6 +84,15 @@ export default function App() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // If the backend was unreachable (e.g. still waking), re-check automatically when the user returns to the tab.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && backendUp === false && !loading) refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [backendUp, loading, refresh]);
 
   const tab = (view: AppView, icon: string, label: string) => (
     <button
@@ -126,8 +138,8 @@ export default function App() {
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6">
         {loading && backendUp === null && (
           <div className="alert alert-info" role="status">
-            {wakeAttempt && wakeAttempt.n > 1
-              ? `Waking up the server… (try ${wakeAttempt.n} of ${wakeAttempt.max}). Free hosting puts servers to sleep after a few idle minutes, and waking one can take a minute or two.`
+            {wakeProgress && wakeProgress.elapsedMs > 8000
+              ? `Waking up the server… ${Math.round(wakeProgress.elapsedMs / 1000)}s so far. Free hosting puts servers to sleep after ~15 idle minutes, and waking one can take 1 to 3 minutes. This page keeps trying automatically.`
               : "Connecting to the server…"}
           </div>
         )}
@@ -139,6 +151,15 @@ export default function App() {
               {backendReason ? ` ${backendReason}` : ""} Showing sample data in the voice assistant; the dashboard needs the server.
             </span>
             <button type="button" onClick={refresh} className="btn shrink-0 !py-1">Retry</button>
+          </div>
+        )}
+
+        {backendUp && backendInfo?.sheets_configured === false && (
+          <div className="alert alert-warn" role="alert">
+            <span>
+              <strong>The backend is online, but Google Sheets isn't set up on it yet.</strong>{" "}
+              {backendInfo.hints?.[0] ?? "Set GOOGLE_CREDENTIALS_JSON on the server and redeploy."}
+            </span>
           </div>
         )}
 
