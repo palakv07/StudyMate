@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import threading
 import time
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import gspread
-from oauth2client.service_account import ServiceAccountCredentials
 
 from app.config import env
+from app.services.status_utils import is_solved
 
-# Column order must match setup_google_sheet.py
+# Column order must match scripts/setup_google_sheet.py
 COLUMNS = [
     "problem",
     "topic",
@@ -34,11 +36,6 @@ HEADER_ALIASES: dict[str, list[str]] = {
     "date_solved": ["date_solved", "date solved", "date", "solved date"],
 }
 
-SCOPE = [
-    "https://spreadsheets.google.com/feeds",
-    "https://www.googleapis.com/auth/drive",
-]
-
 CACHE_TTL_SECONDS = 20
 
 # Starter problems for recommendations (unsolved until user marks them)
@@ -56,6 +53,54 @@ SEED_PROBLEMS = [
 ]
 
 
+def column_letter(index: int) -> str:
+    """0-based column index -> A1 letter (0 -> A, 26 -> AA)."""
+    letters = ""
+    index += 1
+    while index:
+        index, rem = divmod(index - 1, 26)
+        letters = chr(65 + rem) + letters
+    return letters
+
+
+def build_column_map(header_row: list[str]) -> dict[str, int]:
+    """Map standard column names to sheet column indices (0-based)."""
+    col_map: dict[str, int] = {}
+    for i, raw in enumerate(header_row):
+        h = str(raw).strip().lower()
+        if not h:
+            continue
+        for key, aliases in HEADER_ALIASES.items():
+            if h in aliases and key not in col_map:
+                col_map[key] = i
+    for idx, key in enumerate(COLUMNS):
+        col_map.setdefault(key, idx)
+    return col_map
+
+
+def parse_values(values: list[list[Any]]) -> list[tuple[int, dict[str, Any]]]:
+    """Turn raw sheet values into (1-based sheet row number, row dict) pairs.
+
+    Blank rows are skipped but row numbers stay correct, so callers can safely
+    write back to the exact row they read.
+    """
+    if len(values) < 2:
+        return []
+    col_map = build_column_map([str(c) for c in values[0]])
+    out: list[tuple[int, dict[str, Any]]] = []
+    for sheet_row, raw in enumerate(values[1:], start=2):
+        if not any(str(c).strip() for c in raw):
+            continue
+        row = {
+            key: (raw[col_map[key]] if col_map[key] < len(raw) else "")
+            for key in COLUMNS
+        }
+        if not str(row["problem"]).strip():
+            continue
+        out.append((sheet_row, row))
+    return out
+
+
 class SheetsService:
     def __init__(self) -> None:
         self.sheet_name = env("GOOGLE_SHEET_NAME", "AI StudyMate LeetCode Progress")
@@ -68,34 +113,34 @@ class SheetsService:
         self._worksheet: gspread.Worksheet | None = None
         self._cache_rows: list[dict[str, Any]] | None = None
         self._cache_time: float = 0.0
+        self._header_checked = False
+        self._seed_checked = False
+        self._lock = threading.RLock()
+        self._url = ""
+
+    # ------------------------------------------------------------------ auth
+    def _credentials_info(self) -> dict[str, Any]:
+        creds_json = env("GOOGLE_CREDENTIALS_JSON")
+        if creds_json:
+            return json.loads(creds_json)
+        if not self.creds_file.exists():
+            raise FileNotFoundError(
+                f"Google credentials not found at {self.creds_file}. "
+                "Add backend/credentials.json or set GOOGLE_CREDENTIALS_JSON."
+            )
+        return json.loads(self.creds_file.read_text(encoding="utf-8"))
 
     def _ensure_client(self) -> gspread.Client:
         if self._client:
             return self._client
-        creds_json = env("GOOGLE_CREDENTIALS_JSON")
-        if creds_json:
-           import json
-
-           creds_dict = json.loads(creds_json)
-
-           creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict,SCOPE,)
-           self._client = gspread.authorize(creds)
-           return self._client
-        if not self.creds_file.exists():
-            raise FileNotFoundError(
-                f"Google credentials not found at {self.creds_file}"
-            )
-        creds = ServiceAccountCredentials.from_json_keyfile_name(
-        str(self.creds_file),
-        SCOPE,)
-        self._client = gspread.authorize(creds)
+        self._client = gspread.service_account_from_dict(self._credentials_info())
         return self._client
 
     def _service_account_email(self) -> str:
-        import json
-
-        data = json.loads(self.creds_file.read_text(encoding="utf-8"))
-        return str(data.get("client_email", "service-account"))
+        try:
+            return str(self._credentials_info().get("client_email", "service-account"))
+        except Exception:
+            return "your service account"
 
     def _open_spreadsheet(self, client: gspread.Client):
         sheet_id = env("GOOGLE_SHEET_ID").replace("-", "")
@@ -112,110 +157,82 @@ class SheetsService:
         except gspread.SpreadsheetNotFound:
             errors.append(f"name '{self.sheet_name}' not found or not shared")
 
-        email = self._service_account_email()
-        hint = (
-            f"Cannot open Google Sheet. Share the spreadsheet with {email} as Editor. "
-            f"Tried: {'; '.join(errors)}"
+        raise FileNotFoundError(
+            f"Cannot open Google Sheet. Share the spreadsheet with "
+            f"{self._service_account_email()} as Editor. Tried: {'; '.join(errors)}"
         )
-        raise FileNotFoundError(hint)
 
     def get_spreadsheet_url(self) -> str:
-        client = self._ensure_client()
-        return self._open_spreadsheet(client).url
+        if not self._url:
+            self._url = self._open_spreadsheet(self._ensure_client()).url
+        return self._url
 
     def _get_worksheet(self) -> gspread.Worksheet:
         if self._worksheet:
             return self._worksheet
-        client = self._ensure_client()
-        spreadsheet = self._open_spreadsheet(client)
+        spreadsheet = self._open_spreadsheet(self._ensure_client())
         self._worksheet = spreadsheet.sheet1
         return self._worksheet
 
+    # ---------------------------------------------------------------- helpers
     def ensure_header(self) -> None:
+        """Write the standard header if row 1 is empty or clearly not a header."""
+        if self._header_checked:
+            return
         ws = self._get_worksheet()
         first_row = ws.row_values(1)
-        normalized = [c.strip().lower() for c in first_row if c and c.strip()]
-        has_dupes = len(normalized) != len(set(normalized))
         first_cell = first_row[0].strip().lower() if first_row else ""
-        valid_start = first_cell in HEADER_ALIASES["problem"]
-        if (not first_row or not valid_start or has_dupes) and not has_dupes:
-            if not first_row or not valid_start:
-                ws.update("A1:G1", [COLUMNS], value_input_option="USER_ENTERED")
-        elif has_dupes:
-            # Only trim broken extra columns — keep row 1 labels if column A is valid
-            ws.batch_clear(["H1:Z1"])
+        if not first_row or first_cell not in HEADER_ALIASES["problem"]:
+            ws.update(values=[COLUMNS], range_name="A1:G1", value_input_option="USER_ENTERED")
+        self._header_checked = True
 
     def _invalidate_cache(self) -> None:
         self._cache_rows = None
         self._cache_time = 0.0
 
-    def _column_map(self, header_row: list[str]) -> dict[str, int]:
-        """Map standard column names to sheet column indices."""
-        col_map: dict[str, int] = {}
-        for i, raw in enumerate(header_row):
-            h = raw.strip().lower()
-            if not h:
-                continue
-            for key, aliases in HEADER_ALIASES.items():
-                if h in aliases and key not in col_map:
-                    col_map[key] = i
-        for idx, key in enumerate(COLUMNS):
-            col_map.setdefault(key, idx)
-        return col_map
-
-    def _parse_raw_values(self, values: list[list[Any]]) -> list[dict[str, Any]]:
-        if len(values) < 2:
-            return []
-        col_map = self._column_map([str(c) for c in values[0]])
-        rows: list[dict[str, Any]] = []
-        for raw in values[1:]:
-            if not any(str(c).strip() for c in raw):
-                continue
-            row: dict[str, Any] = {}
-            for key in COLUMNS:
-                idx = col_map.get(key, COLUMNS.index(key))
-                row[key] = raw[idx] if idx < len(raw) else ""
-            if not str(row.get("problem", "")).strip():
-                continue
-            rows.append(self._normalize_row(row))
-        return rows
-
-    def _normalize_row(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {key: row.get(key, "") for key in COLUMNS}
-
-    def _fetch_all_rows(self) -> list[dict[str, Any]]:
+    def _read(self) -> tuple[dict[str, int], list[tuple[int, dict[str, Any]]]]:
         ws = self._get_worksheet()
-        # Always parse by header names — handles LeetCode exports & extra columns
         values = ws.get_all_values()
-        return self._parse_raw_values(values)
+        header = [str(c) for c in values[0]] if values else []
+        return build_column_map(header), parse_values(values)
 
+    def _row_to_cells(self, col_map: dict[str, int], data: dict[str, Any]) -> list[Any]:
+        width = max(col_map.values()) + 1
+        cells: list[Any] = [""] * width
+        for key, value in data.items():
+            cells[col_map[key]] = value
+        return cells
+
+    # ------------------------------------------------------------------ public
     def seed_if_empty(self) -> None:
-        self.ensure_header()
-        ws = self._get_worksheet()
-        if len(ws.get_all_values()) <= 1:
-            rows = [list(p) for p in SEED_PROBLEMS]
-            ws.append_rows(rows, value_input_option="USER_ENTERED")
+        with self._lock:
+            if self._seed_checked:
+                return
+            self.ensure_header()
+            ws = self._get_worksheet()
+            if len(ws.get_all_values()) <= 1:
+                ws.append_rows([list(p) for p in SEED_PROBLEMS], value_input_option="USER_ENTERED")
+                self._invalidate_cache()
+            self._seed_checked = True
 
     def get_all_rows(self) -> list[dict[str, Any]]:
-        self.ensure_header()
-        now = time.time()
-        if self._cache_rows is not None and now - self._cache_time < CACHE_TTL_SECONDS:
-            return self._cache_rows
-        rows = self._fetch_all_rows()
-        self._cache_rows = rows
-        self._cache_time = now
-        return rows
+        with self._lock:
+            self.ensure_header()
+            now = time.time()
+            if self._cache_rows is not None and now - self._cache_time < CACHE_TTL_SECONDS:
+                return list(self._cache_rows)
+            _, entries = self._read()
+            self._cache_rows = [row for _, row in entries]
+            self._cache_time = now
+            return list(self._cache_rows)
 
     def find_row_index(self, problem: str) -> int | None:
         """1-based sheet row index (including header). None if not found."""
-        ws = self._get_worksheet()
-        problems = ws.col_values(1)
         target = problem.strip().lower()
-        for i, name in enumerate(problems, start=1):
-            if i == 1:
-                continue
-            if name.strip().lower() == target:
-                return i
+        _, entries = self._read()
+        for sheet_row, row in entries:
+            if str(row["problem"]).strip().lower() == target:
+                return sheet_row
         return None
 
     def append_solved(
@@ -226,41 +243,55 @@ class SheetsService:
         time_taken: int,
         weakness_score: float,
     ) -> None:
-        self.ensure_header()
-        ws = self._get_worksheet()
-        row_idx = self.find_row_index(problem)
-        today = date.today().isoformat()
-        values = [
-            problem,
-            topic,
-            difficulty,
-            "Solved",
-            time_taken,
-            weakness_score,
-            today,
-        ]
-        if row_idx:
-            ws.update(f"A{row_idx}:G{row_idx}", [values])
-        else:
-            ws.append_row(values, value_input_option="USER_ENTERED")
-        self._invalidate_cache()
+        with self._lock:
+            self.ensure_header()
+            ws = self._get_worksheet()
+            col_map, entries = self._read()
+            target = problem.strip().lower()
+            row_idx = next(
+                (r for r, row in entries if str(row["problem"]).strip().lower() == target),
+                None,
+            )
+            data = {
+                "problem": problem.strip(),
+                "topic": topic,
+                "difficulty": difficulty,
+                "status": "Solved",
+                "time_taken": time_taken,
+                "weakness_score": weakness_score,
+                "date_solved": date.today().isoformat(),
+            }
+            if row_idx:
+                ws.batch_update(
+                    [
+                        {"range": f"{column_letter(col_map[k])}{row_idx}", "values": [[v]]}
+                        for k, v in data.items()
+                    ],
+                    value_input_option="USER_ENTERED",
+                )
+            else:
+                ws.append_row(self._row_to_cells(col_map, data), value_input_option="USER_ENTERED")
+            self._invalidate_cache()
 
     def update_weakness_for_topic(self, topic: str, delta: float) -> None:
-        """Bump weakness on unsolved problems in a weak topic."""
-        ws = self._get_worksheet()
-        records = self.get_all_rows()
-        for i, row in enumerate(records, start=2):
-            if (
-                str(row.get("topic", "")).strip().lower() == topic.strip().lower()
-                and not is_solved(row)
-            ):
+        """Bump weakness on unsolved problems in a weak topic (single batched write)."""
+        with self._lock:
+            ws = self._get_worksheet()
+            col_map, entries = self._read()
+            letter = column_letter(col_map["weakness_score"])
+            updates = []
+            for sheet_row, row in entries:
+                if str(row["topic"]).strip().lower() != topic.strip().lower() or is_solved(row):
+                    continue
                 try:
                     current = float(row.get("weakness_score") or 0)
                 except (TypeError, ValueError):
                     current = 0.0
                 new_score = min(100.0, round(current + delta, 2))
-                ws.update_cell(i, 6, new_score)
-        self._invalidate_cache()
+                updates.append({"range": f"{letter}{sheet_row}", "values": [[new_score]]})
+            if updates:
+                ws.batch_update(updates, value_input_option="USER_ENTERED")
+            self._invalidate_cache()
 
 
 _sheets: SheetsService | None = None

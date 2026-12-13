@@ -3,6 +3,7 @@ AI StudyMate — FastAPI backend entry point.
 Run with: uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 """
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,15 +11,20 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routes import recommend, solve, stats, calendar
-
 # Load backend/.env before services read environment variables
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+from app.config import env  # noqa: E402
+from app.routes import calendar, recommend, solve, stats  # noqa: E402
+
+logger = logging.getLogger("studymate")
+
+VERSION = "1.2.0"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Seed sheet + export Coral CSV on startup when credentials exist."""
+    """Seed the sheet + export Coral CSV on startup when credentials exist."""
     try:
         from app.services.coral_sync import export_sheet_to_coral
         from app.services.sheets_service import get_sheets_service
@@ -26,22 +32,24 @@ async def lifespan(app: FastAPI):
         sheets = get_sheets_service()
         sheets.seed_if_empty()
         export_sheet_to_coral(sheets.get_all_rows())
-    except Exception:
-        # Credentials may not be configured yet — app still starts for health checks
-        pass
+        logger.info("Sheet ready: %s", sheets.sheet_name)
+    except Exception as exc:  # app must still start so /health works
+        logger.warning("Startup sheet sync skipped: %s", exc)
     yield
 
 
 app = FastAPI(
     title="AI StudyMate API",
     description="Track LeetCode progress, sync Sheets/Notion, get AI recommendations.",
-    version="1.0.0",
+    version=VERSION,
     lifespan=lifespan,
 )
 
+# CORS_ORIGINS="https://my-frontend.onrender.com,http://localhost:5173" to lock down; default is open.
+_origins = [o.strip() for o in env("CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_origins,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -55,4 +63,4 @@ app.include_router(calendar.router, tags=["calendar"])
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "AI StudyMate", "version": "1.1.0"}
+    return {"status": "ok", "service": "AI StudyMate", "version": VERSION}

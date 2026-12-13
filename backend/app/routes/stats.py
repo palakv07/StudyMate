@@ -33,20 +33,30 @@ def stats() -> StatsResponse:
 @router.get("/sheet-info")
 def sheet_info():
     """Which Google Sheet the app is reading (for debugging)."""
-    sheets = get_sheets_service()
-    rows = sheets.get_all_rows()
-    solved = sum(1 for r in rows if is_solved(r))
-    return {
-        "sheet_name": sheets.sheet_name,
-        "sheet_url": sheets.get_spreadsheet_url(),
-        "total_problems": len(rows),
-        "solved_count": solved,
-    }
+    try:
+        sheets = get_sheets_service()
+        rows = sheets.get_all_rows()
+        solved = sum(1 for r in rows if is_solved(r))
+        return {
+            "sheet_name": sheets.sheet_name,
+            "sheet_url": sheets.get_spreadsheet_url(),
+            "total_problems": len(rows),
+            "solved_count": solved,
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/problems")
 def list_problems():
     """All rows from Google Sheets (for dashboard)."""
-    sheets = get_sheets_service()
-    sheets.seed_if_empty()
-    return {"problems": sheets.get_all_rows()}
+    try:
+        sheets = get_sheets_service()
+        sheets.seed_if_empty()
+        return {"problems": sheets.get_all_rows()}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
