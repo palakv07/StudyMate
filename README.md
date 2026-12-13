@@ -254,20 +254,7 @@ npm ci && npm run build      # type-checks and builds
 
 The same checks run on every pull request via GitHub Actions (`.github/workflows/ci.yml`).
 
-## Deploying to Render
 
-`render.yaml` defines a backend web service and a static frontend. In the Render dashboard set:
+## Deployment
 
-| Variable | Notes |
-|----------|-------|
-| `GOOGLE_CREDENTIALS_JSON` | The whole service-account JSON pasted on **one line** (Render can't hold a `credentials.json` file) |
-| `GOOGLE_SHEET_ID` | Recommended; the long id from the sheet URL |
-| `GEMINI_API_KEY`, `NOTION_*` | Optional |
-| `BACKEND_URL` | Public URL of the backend, only needed for Google Calendar |
-| `GOOGLE_OAUTH_CLIENT_JSON` | OAuth client JSON on one line, only needed for Google Calendar |
-
-For Calendar, add `<BACKEND_URL>/calendar/oauth2callback` as an authorised redirect URI in Google Cloud.
-Note: on Render's free plan the disk is ephemeral and the service sleeps when idle, so the calendar
-connection is lost on restart and the first request after idle can take ~50 seconds.
-
-`frontend/.env.development` points at the local backend. `frontend/.env.production` points at your deployed one.
+The repository does not contain a hosting-provider deployment manifest or a hard-coded production API URL. Configure the frontend API URL in your hosting provider's environment settings when creating a new deployment. See the project setup instructions above for local development.
