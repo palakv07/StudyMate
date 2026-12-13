@@ -1,24 +1,72 @@
 /**
- * API client — talks to FastAPI on port 8000.
- * Set VITE_API_URL in frontend/.env.development (default: direct backend URL).
+ * API client for the FastAPI backend.
+ *
+ * VITE_API_URL may be a full URL ("https://x.onrender.com") or just a hostname
+ * (what Render's `fromService: host` provides), so we normalise it.
  */
 
-const BASE =
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:8000";
+function normaliseBase(raw: string | undefined): string {
+  const value = (raw || "").trim().replace(/\/+$/, "");
+  if (!value) return "http://127.0.0.1:8000";
+  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
+}
 
+export const API_BASE = normaliseBase(import.meta.env.VITE_API_URL);
 
-async function apiFetch(path: string, init?: RequestInit) {
-  const url = `${BASE}${path}`;
-  try {
-    const res = await fetch(url, init);
-    return res;
-  } catch {
-    throw new Error(
-      `Cannot reach backend at ${BASE}. Start it: open backend/start_backend.bat`
-    );
+// Render's free tier sleeps after inactivity; a cold start can take ~50s.
+const DEFAULT_TIMEOUT_MS = 60_000;
+
+export class ApiError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
   }
 }
+
+async function apiFetch(path: string, init: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(`${API_BASE}${path}`, { ...init, signal: controller.signal });
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === "AbortError";
+    throw new ApiError(
+      timedOut
+        ? `The server at ${API_BASE} took too long to respond. If it is hosted on a free plan it may be waking up — try again in a moment.`
+        : `Cannot reach the backend at ${API_BASE}. Is it running?`
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function detailToMessage(detail: unknown, fallback: string): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail.map((d) => (d && typeof d === "object" && "msg" in d ? String((d as { msg: unknown }).msg) : "")).filter(Boolean);
+    if (msgs.length) return msgs.join(", ");
+  }
+  return fallback;
+}
+
+async function request<T>(path: string, init?: RequestInit, fallback = "Request failed"): Promise<T> {
+  const res = await apiFetch(path, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(detailToMessage(body?.detail, `${fallback} (${res.status})`), res.status);
+  }
+  return res.json() as Promise<T>;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// ---- Types ---------------------------------------------------------------
 
 export type Problem = {
   problem: string;
@@ -30,6 +78,32 @@ export type Problem = {
   date_solved?: string;
 };
 
+export type WeakTopic = { topic: string; avg_weakness: number };
+
+export type Stats = {
+  solved_count: number;
+  total_problems: number;
+  topic_distribution: Record<string, number>;
+  weak_topics: WeakTopic[];
+  average_solve_time: number;
+  sheet_name?: string;
+  sheet_url?: string;
+};
+
+export type Recommendation = {
+  problem: string;
+  topic: string;
+  difficulty: string;
+  weakness_score: number;
+  status?: string;
+};
+
+export type RecommendResponse = {
+  recommendations: Recommendation[];
+  ai_advice: string;
+  weak_topics: WeakTopic[];
+};
+
 export type SolvePayload = {
   problem: string;
   topic: string;
@@ -37,79 +111,47 @@ export type SolvePayload = {
   time_taken: number;
 };
 
-export async function markSolved(payload: SolvePayload) {
-  const res = await apiFetch("/solve", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const detail = err.detail;
-    const msg =
-      typeof detail === "string"
-        ? detail
-        : Array.isArray(detail)
-          ? detail.map((d: { msg?: string }) => d.msg).join(", ")
-          : res.statusText;
-    throw new Error(msg || "Request failed");
-  }
-  return res.json();
-}
+export type ScheduleItem = { title: string; duration_mins: number };
 
-export async function fetchRecommendations() {
-  const res = await apiFetch("/recommend");
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const detail = typeof err.detail === "string" ? err.detail : "Failed to load recommendations";
-    throw new Error(detail);
-  }
-  return res.json();
-}
+// ---- Endpoints -----------------------------------------------------------
 
-export async function fetchStats() {
-  const res = await apiFetch("/stats");
-  if (!res.ok) throw new Error("Failed to load stats");
-  return res.json();
-}
+export const markSolved = (payload: SolvePayload) =>
+  request<{ ok: boolean; message: string; weakness_score: number }>("/solve", json("POST", payload), "Could not save");
+
+export const fetchRecommendations = () =>
+  request<RecommendResponse>("/recommend", undefined, "Failed to load recommendations");
+
+export const fetchStats = () => request<Stats>("/stats", undefined, "Failed to load stats");
 
 export async function fetchProblems(): Promise<Problem[]> {
-  const res = await apiFetch("/problems");
-  if (!res.ok) throw new Error("Failed to load problems");
-  const data = await res.json();
+  const data = await request<{ problems?: Problem[] }>("/problems", undefined, "Failed to load problems");
   return data.problems || [];
 }
 
 export async function checkBackendHealth(): Promise<boolean> {
   try {
-    const res = await apiFetch("/health");
+    const res = await apiFetch("/health", {}, DEFAULT_TIMEOUT_MS);
     return res.ok;
   } catch {
     return false;
   }
 }
 
-export async function getCalendarAuthUrl() {
-  const res = await apiFetch("/calendar/auth_url");
-  if (!res.ok) throw new Error("Failed to get calendar auth url");
-  return res.json();
-}
+export const getCalendarAuthUrl = () =>
+  request<{ url: string }>("/calendar/auth_url", undefined, "Failed to start Google sign-in");
 
-export async function getCalendarStatus() {
-  const res = await apiFetch("/calendar/status");
-  if (!res.ok) throw new Error("Failed to get calendar status");
-  return res.json();
-}
+export const getCalendarStatus = () =>
+  request<{ connected: boolean }>("/calendar/status", undefined, "Failed to get calendar status");
 
-export async function scheduleCalendar(items: any[]) {
-  const res = await apiFetch("/calendar/schedule", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to schedule events");
-  }
-  return res.json();
-}
+export const disconnectCalendar = () =>
+  request<{ connected: boolean }>("/calendar/disconnect", { method: "POST" }, "Failed to disconnect");
+
+export const scheduleCalendar = (items: ScheduleItem[]) =>
+  request<{ scheduled: string[]; links?: string[] }>(
+    "/calendar/schedule",
+    json("POST", {
+      items,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    }),
+    "Failed to schedule events"
+  );

@@ -1,41 +1,42 @@
-type Rec = {
-  problem: string;
-  topic: string;
-  difficulty: string;
-  weakness_score: number;
-};
+import type { Recommendation } from "../api/client";
 import CalendarControls from "./CalendarControls";
 
 export default function Recommendations({
   recommendations,
   aiAdvice,
+  loading,
 }: {
-  recommendations: Rec[];
+  recommendations: Recommendation[];
   aiAdvice: string;
+  loading?: boolean;
 }) {
   return (
-  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-    <h2 className="mb-2 text-lg font-semibold">AI Recommendations</h2>
+    <section className="card">
+      <h2 className="card-title">AI recommendations</h2>
 
-    <p className="mb-4 rounded-lg bg-brand-600/20 p-4 text-sm leading-relaxed text-slate-200">
-      {aiAdvice || "Loading advice…"}
-    </p>
+      <p className="rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm leading-relaxed text-brand-900">
+        {aiAdvice || (loading ? "Thinking about what you should practise next…" : "No advice yet. Solve a problem or two and check back.")}
+      </p>
 
-    {typeof window !== "undefined" ? (
       <CalendarControls recommendations={recommendations} />
-    ) : null}
 
-    <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-300">
-      {recommendations.map((r) => (
-        <li key={r.problem}>
-          <span className="font-medium text-slate-900">{r.problem}</span>
-          <span className="text-slate-500">
-            {" "}
-            — {r.topic}, {r.difficulty} (priority {r.weakness_score})
-          </span>
-        </li>
-      ))}
-    </ol>
-  </section>
-);
+      {recommendations.length === 0 ? (
+        <p className="text-sm text-slate-500">{loading ? "Loading…" : "No unsolved problems to recommend."}</p>
+      ) : (
+        <ol className="divide-y divide-slate-100 text-sm">
+          {recommendations.map((r, i) => (
+            <li key={`${r.problem}-${i}`} className="flex items-center justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-slate-900">{i + 1}. {r.problem}</p>
+                <p className="text-xs text-slate-500">{r.topic} · {r.difficulty}</p>
+              </div>
+              <span className="badge shrink-0 border-slate-200 bg-slate-50 text-slate-600" title="Priority score">
+                priority {r.weakness_score}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
 }

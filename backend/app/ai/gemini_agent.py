@@ -20,15 +20,19 @@ def generate_study_advice(
     if not api_key:
         return _fallback_advice(weak_topics, recommendations)
 
+    # Don't use `with ThreadPoolExecutor`: its __exit__ waits for the worker, which
+    # would defeat the timeout. shutdown(wait=False) lets us return immediately.
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(_call_gemini, api_key, weak_topics, recommendations, stats)
-            text = future.result(timeout=GEMINI_TIMEOUT_SECONDS)
-            return text if text else _fallback_advice(weak_topics, recommendations)
+        future = pool.submit(_call_gemini, api_key, weak_topics, recommendations, stats)
+        text = future.result(timeout=GEMINI_TIMEOUT_SECONDS)
+        return text if text else _fallback_advice(weak_topics, recommendations)
     except FuturesTimeoutError:
         return _fallback_advice(weak_topics, recommendations)
     except Exception as exc:
         return _fallback_advice(weak_topics, recommendations) + f" ({_friendly_gemini_error(exc)})"
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _call_gemini(

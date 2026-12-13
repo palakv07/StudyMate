@@ -12,22 +12,10 @@ SOLVED_STATUSES = {
 
 
 def is_solved(row: dict) -> bool:
+    """A row counts as solved if its status says so, or if status is blank but a solve date exists."""
     status = str(row.get("status", "")).strip().lower()
     if status in SOLVED_STATUSES:
         return True
     if not status and str(row.get("date_solved", "")).strip():
         return True
-    unsolved_markers = (
-        "wrong",
-        "fail",
-        "timeout",
-        "tle",
-        "mle",
-        "rejected",
-        "unsolved",
-        "todo",
-        "pending",
-    )
-    if status and any(x in status for x in unsolved_markers):
-        return False
     return False

@@ -1,41 +1,17 @@
 /** @type {import('tailwindcss').Config} */
+import colors from "tailwindcss/colors";
+
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
       colors: {
-        slate: {
-          50: "#f8fafc",
-          100: "#344054",
-          200: "#344054",
-          300: "#475569",
-          400: "#667085",
-          500: "#667085",
-          600: "#475569",
-          700: "#e2e8f0",
-          800: "#f1f5f9",
-          900: "#101828",
-          950: "#ffffff",
-        },
-        indigo: {
-          50: "#ecfdf8",
-          100: "#d1fae9",
-          200: "#a7f3d0",
-          300: "#6ee7b7",
-          400: "#34d399",
-          500: "#10b981",
-          600: "#059669",
-          700: "#047857",
-          800: "#065f46",
-          900: "#064e3b",
-          950: "#022c22",
-        },
-        brand: {
-          50: "#ecfdf8",
-          500: "#10b981",
-          600: "#059669",
-          700: "#047857",
-        },
+        // Single source of truth for the accent colour. Change here to re-theme the app.
+        brand: colors.emerald,
+      },
+      fontFamily: {
+        sans: ['"DM Sans"', '"Segoe UI"', "system-ui", "sans-serif"],
+        display: ["Manrope", '"DM Sans"', "system-ui", "sans-serif"],
       },
     },
   },

@@ -23,17 +23,17 @@ export default function VoiceOrb({
           ring: "animate-ping bg-sky-400/20",
           label: "Listening...",
           subtext: "Speak your study query or command",
-          badgeColor: "bg-sky-500/20 text-sky-300 border-sky-500/40",
+          badgeColor: "bg-sky-50 text-sky-700 border-sky-200",
         };
       case "THINKING":
         return {
           glow: "from-purple-500 via-pink-500 to-amber-500",
           shadow: "shadow-[0_0_50px_rgba(236,72,153,0.5)]",
           border: "border-pink-300",
-          ring: "animate-pulse bg-pink-500/20",
+          ring: "animate-pulse bg-pink-50",
           label: "Thinking...",
           subtext: "Analyzing progress and generating recommendation",
-          badgeColor: "bg-pink-500/20 text-pink-300 border-pink-500/40",
+          badgeColor: "bg-pink-50 text-pink-700 border-pink-200",
         };
       case "RESPONDING":
         return {
@@ -43,18 +43,18 @@ export default function VoiceOrb({
           ring: "animate-pulse bg-emerald-400/25",
           label: "StudyMate Speaking",
           subtext: "Voice response active",
-          badgeColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+          badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
         };
       case "IDLE":
       default:
         return {
-          glow: "from-indigo-600 via-blue-500 to-purple-600",
-          shadow: "shadow-[0_0_35px_rgba(99,102,241,0.35)]",
-          border: "border-indigo-400/40",
+          glow: "from-emerald-600 via-teal-500 to-cyan-600",
+          shadow: "shadow-[0_0_35px_rgba(16,185,129,0.35)]",
+          border: "border-emerald-300",
           ring: "animate-none",
           label: "StudyMate Assistant",
-          subtext: "Tap the orb or mic to speak · Or type below",
-          badgeColor: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
+          subtext: "Tap the orb to speak · or type below",
+          badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
         };
     }
   };
@@ -89,12 +89,12 @@ export default function VoiceOrb({
             style.glow
           } ${style.shadow} border-2 ${
             style.border
-          } transition-all duration-500 focus:outline-none focus:ring-4 focus:ring-indigo-400/50 sm:h-32 sm:w-32 ${
+          } transition-all duration-500 focus:outline-none focus:ring-4 focus:ring-emerald-400/50 sm:h-32 sm:w-32 ${
             state === "LISTENING" ? "scale-105" : "hover:scale-105"
           }`}
         >
           {/* Inner glass layer */}
-          <div className="flex h-full w-full items-center justify-center rounded-full bg-slate-950/30 backdrop-blur-sm transition-opacity">
+          <div className="flex h-full w-full items-center justify-center rounded-full bg-black/10 backdrop-blur-sm transition-opacity">
             {state === "LISTENING" ? (
               <div className="flex items-center gap-1">
                 <span className="h-6 w-1 animate-[bounce_1s_infinite_100ms] rounded-full bg-white" />
@@ -151,12 +151,12 @@ export default function VoiceOrb({
                 ? "bg-pink-400 animate-pulse"
                 : state === "RESPONDING"
                 ? "bg-emerald-400"
-                : "bg-indigo-400"
+                : "bg-emerald-500"
             }`}
           />
           {style.label}
         </span>
-        <p className="mt-1.5 text-xs text-slate-400">{style.subtext}</p>
+        <p className="mt-1.5 text-xs text-slate-500">{style.subtext}</p>
       </div>
     </div>
   );
