@@ -1,31 +1,25 @@
 import { useState } from "react";
 import { markSolved, type SolvePayload } from "../api/client";
 
-type Props = { onSuccess: () => void };
-
-const TOPICS = ["Arrays", "DP", "Graph", "Trees", "Stack", "Two Pointers", "Intervals"];
+const TOPICS = ["Arrays", "DP", "Graph", "Trees", "Stack", "Two Pointers", "Intervals", "Binary Search", "Heap", "Linked List", "Strings", "Backtracking", "Other"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
 
-export default function SolveForm({ onSuccess }: Props) {
-  const [form, setForm] = useState<SolvePayload>({
-    problem: "",
-    topic: "DP",
-    difficulty: "Medium",
-    time_taken: 30,
-  });
+export default function SolveForm({ onSuccess }: { onSuccess: () => void }) {
+  const [form, setForm] = useState<SolvePayload>({ problem: "", topic: "DP", difficulty: "Medium", time_taken: 30 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
     setMessage(null);
     try {
-      const result = await markSolved(form);
+      const result = await markSolved({ ...form, problem: form.problem.trim() });
       setMessage(result.message || "Marked as solved!");
-      setForm({ ...form, problem: "", time_taken: 30 });
+      setForm((f) => ({ ...f, problem: "", time_taken: 30 }));
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -35,73 +29,47 @@ export default function SolveForm({ onSuccess }: Props) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold text-slate-900">Mark Solved</h2>
+    <section className="card">
+      <h2 className="card-title">Mark a problem solved</h2>
       <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-sm text-slate-400">Problem name</span>
-          <input
-            required
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
-            placeholder="Coin Change"
-            value={form.problem}
-            onChange={(e) => setForm({ ...form, problem: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-sm text-slate-400">Topic</span>
-          <select
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
-            value={form.topic}
-            onChange={(e) => setForm({ ...form, topic: e.target.value })}
-          >
-            {TOPICS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
+        <div className="sm:col-span-2">
+          <label htmlFor="problem" className="label">Problem name</label>
+          <input id="problem" required maxLength={200} className="input" placeholder="Coin Change" value={form.problem} onChange={(e) => setForm({ ...form, problem: e.target.value })} />
+        </div>
+        <div>
+          <label htmlFor="topic" className="label">Topic</label>
+          <select id="topic" className="input" value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })}>
+            {TOPICS.map((t) => <option key={t}>{t}</option>)}
           </select>
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-sm text-slate-400">Difficulty</span>
-          <select
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
-            value={form.difficulty}
-            onChange={(e) => setForm({ ...form, difficulty: e.target.value })}
-          >
-            {DIFFICULTIES.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
+        </div>
+        <div>
+          <label htmlFor="difficulty" className="label">Difficulty</label>
+          <select id="difficulty" className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value })}>
+            {DIFFICULTIES.map((d) => <option key={d}>{d}</option>)}
           </select>
-        </label>
-        <label className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-sm text-slate-400">Time taken (minutes)</span>
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="time" className="label">Time taken (minutes)</label>
           <input
+            id="time"
             type="number"
             min={1}
+            max={1440}
             required
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
+            className="input"
             value={form.time_taken}
-            onChange={(e) =>
-              setForm({ ...form, time_taken: parseInt(e.target.value, 10) || 1 })
-            }
+            onChange={(e) => setForm({ ...form, time_taken: Math.min(1440, Math.max(1, parseInt(e.target.value, 10) || 1)) })}
           />
-        </label>
-        <button
-          type="submit"
-          disabled={loading}
-          className="sm:col-span-2 rounded-lg bg-brand-600 px-4 py-3 font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-        >
-          {loading ? "Syncing…" : "Mark Solved"}
+        </div>
+        <button type="submit" disabled={loading || !form.problem.trim()} className="btn btn-primary sm:col-span-2 !py-2.5">
+          {loading ? "Saving…" : "Mark solved"}
         </button>
       </form>
-      {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
-      {message && <p className="mt-3 text-sm text-emerald-400">{message}</p>}
-      <p className="mt-3 text-xs text-slate-500">
-        Syncs to Google Sheets, Notion, and Coral CSV automatically.
-      </p>
+      <div className="mt-3 space-y-2" aria-live="polite">
+        {error && <p className="alert alert-error">{error}</p>}
+        {message && <p className="alert alert-ok">{message}</p>}
+      </div>
+      <p className="mt-3 text-xs text-slate-400">Saves to Google Sheets, then Notion (if configured).</p>
     </section>
   );
 }

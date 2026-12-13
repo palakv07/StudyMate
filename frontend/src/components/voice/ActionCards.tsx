@@ -1,6 +1,12 @@
 import type { StudyStats, StudyTask } from "../../data/studyData";
 
-// 1. Study Plan Card
+const DIFF_BADGE: Record<string, string> = {
+  easy: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  medium: "border-amber-200 bg-amber-50 text-amber-700",
+  hard: "border-red-200 bg-red-50 text-red-700",
+};
+
+// 1. Study plan card
 export function StudyPlanCard({
   topic = "Dynamic Programming",
   durationMinutes = 45,
@@ -13,189 +19,89 @@ export function StudyPlanCard({
   onStartSession: (topic: string, minutes: number) => void;
 }) {
   return (
-    <div className="mt-3 overflow-hidden rounded-lg border border-indigo-200 bg-indigo-50 p-4 shadow-sm">
-      <div className="flex items-start justify-between">
-        <div>
-          <span className="inline-flex items-center gap-1 rounded bg-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-300">
-            RECOMMENDED PLAN
-          </span>
-          <h4 className="mt-1 text-base font-bold text-slate-900">
-            {topic} Intensive Session
-          </h4>
-          <p className="text-xs text-slate-300 mt-0.5">
-            Focus Block: {durationMinutes} mins · Target: {problemsCount} problems
-          </p>
-        </div>
-        <div className="rounded-lg bg-indigo-500/10 p-2 text-indigo-400">
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-        </div>
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-3">
-        <span className="text-xs text-slate-400">
-          Prioritizes highest interview weakness
-        </span>
-        <button
-          type="button"
-          onClick={() => onStartSession(topic, durationMinutes)}
-          className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 transition"
-        >
-          <svg className="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 20 20">
-            <path
-              fillRule="evenodd"
-              d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"
-              clipRule="evenodd"
-            />
-          </svg>
-          Start {durationMinutes} min session
-        </button>
-      </div>
+    <div className="mt-3 rounded-lg border border-brand-200 bg-brand-50 p-4 text-slate-900">
+      <span className="badge border-brand-200 bg-white text-brand-700">Recommended plan</span>
+      <h4 className="mt-2 text-base font-bold">{topic} session</h4>
+      <p className="mt-0.5 text-xs text-slate-600">
+        {durationMinutes} minute focus block · aim for {problemsCount} problems
+      </p>
+      <button type="button" onClick={() => onStartSession(topic, durationMinutes)} className="btn btn-primary mt-3 !py-1.5 !text-xs">
+        Start {durationMinutes} min session
+      </button>
     </div>
   );
 }
 
-// 2. Progress Summary Card
+// 2. Progress summary card
 export function ProgressCard({ stats }: { stats: StudyStats }) {
-  return (
-    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-lg bg-slate-50 p-2.5 text-center">
-          <p className="text-xs text-slate-400">Solved</p>
-          <p className="mt-0.5 text-xl font-bold text-slate-900">
-            {stats.solved}{" "}
-            <span className="text-xs font-normal text-slate-500">/ {stats.total}</span>
-          </p>
-        </div>
-
-        <div className="rounded-lg bg-slate-50 p-2.5 text-center">
-          <p className="text-xs text-slate-400">Streak</p>
-          <p className="text-xl font-bold text-amber-400 mt-0.5 flex items-center justify-center gap-1">
-            🔥 {stats.streak}d
-          </p>
-        </div>
-
-        <div className="rounded-lg bg-slate-50 p-2.5 text-center">
-          <p className="text-xs text-slate-400">Today Solved</p>
-          <p className="text-xl font-bold text-emerald-400 mt-0.5">
-            +{stats.todaySolved}
-          </p>
-        </div>
-
-        <div className="rounded-lg bg-slate-50 p-2.5 text-center">
-          <p className="text-xs text-slate-400">Focus Time</p>
-          <p className="text-xl font-bold text-indigo-300 mt-0.5">
-            {stats.focusMinutes}m
-          </p>
-        </div>
+  const tile = (label: string, value: React.ReactNode) => (
+    <div className="rounded-lg bg-slate-50 p-2.5 text-center">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-0.5 text-xl font-bold text-slate-900">{value}</p>
+    </div>
+  );
+  const chips = (items: string[], cls: string) =>
+    items.length ? (
+      <div className="mt-1 flex flex-wrap gap-1">
+        {items.map((t) => <span key={t} className={`badge ${cls}`}>{t}</span>)}
       </div>
+    ) : (
+      <p className="mt-1 text-slate-400">Not enough data yet</p>
+    );
 
-      <div className="mt-3 grid sm:grid-cols-2 gap-2 text-xs border-t border-slate-800 pt-3">
+  return (
+    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4 text-slate-900">
+      {stats.isDemo && (
+        <p className="mb-3 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">Sample data: the backend is offline.</p>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {tile("Solved", <>{stats.solved}<span className="text-xs font-normal text-slate-400"> / {stats.total}</span></>)}
+        {tile("Streak", <>🔥 {stats.streak}d</>)}
+        {tile("Solved today", `+${stats.todaySolved}`)}
+        {tile("Focus today", `${stats.focusMinutes}m`)}
+      </div>
+      <div className="mt-3 grid gap-3 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2">
         <div>
-          <span className="font-semibold text-red-400">Weak Topics:</span>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {stats.weakTopics.map((t) => (
-              <span
-                key={t}
-                className="rounded bg-red-500/10 px-1.5 py-0.5 text-red-300 border border-red-500/20"
-              >
-                {t}
-              </span>
-            ))}
-          </div>
+          <span className="font-semibold text-red-700">Weak topics</span>
+          {chips(stats.weakTopics, "border-red-200 bg-red-50 text-red-700")}
         </div>
-
         <div>
-          <span className="font-semibold text-emerald-400">Strong Topics:</span>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {stats.strongTopics.map((t) => (
-              <span
-                key={t}
-                className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300 border border-emerald-500/20"
-              >
-                {t}
-              </span>
-            ))}
-          </div>
+          <span className="font-semibold text-emerald-700">Strong topics</span>
+          {chips(stats.strongTopics, "border-emerald-200 bg-emerald-50 text-emerald-700")}
         </div>
       </div>
     </div>
   );
 }
 
-// 3. Recommendation Card
+// 3. Recommendation card
 export function RecommendationCard({
   problems,
-  onSelectProblem,
 }: {
-  problems: Array<{
-    problem: string;
-    topic: string;
-    difficulty: string;
-    weaknessScore: number;
-    estimatedMinutes?: number;
-    reason?: string;
-  }>;
-  onSelectProblem?: (problemName: string) => void;
+  problems: Array<{ problem: string; topic: string; difficulty: string; weaknessScore: number; reason?: string }>;
 }) {
-  const getDiffBadge = (diff: string) => {
-    switch (diff.toLowerCase()) {
-      case "easy":
-        return "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
-      case "hard":
-        return "bg-red-500/20 text-red-300 border-red-500/30";
-      case "medium":
-      default:
-        return "bg-amber-500/20 text-amber-300 border-amber-500/30";
-    }
-  };
-
   return (
-    <div className="mt-3 space-y-2">
+    <div className="mt-3 space-y-2 text-slate-900">
       {problems.slice(0, 3).map((item, idx) => (
-        <div
-          key={item.problem || idx}
-          className="rounded-xl border border-slate-200 bg-white p-3 hover:border-indigo-300 transition-colors"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-slate-900">
-                {item.problem}
-              </span>
-              <span
-                className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${getDiffBadge(
-                  item.difficulty
-                )}`}
-              >
-                {item.difficulty}
-              </span>
+        <div key={`${item.problem}-${idx}`} className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm font-semibold">{item.problem}</span>
+              <span className={`badge ${DIFF_BADGE[item.difficulty.toLowerCase()] ?? DIFF_BADGE.medium}`}>{item.difficulty}</span>
             </div>
-            <span className="text-xs text-indigo-400 font-mono">
-              Score: {item.weaknessScore}
-            </span>
+            <span className="shrink-0 font-mono text-xs text-slate-500">score {item.weaknessScore}</span>
           </div>
-
-          <div className="mt-1.5 flex items-center justify-between text-xs text-slate-400">
-            <span>{item.topic}</span>
-            {item.reason && (
-              <span className="truncate max-w-[200px] text-slate-500 hidden sm:inline">
-                {item.reason}
-              </span>
-            )}
-          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {item.topic}
+            {item.reason ? ` · ${item.reason}` : ""}
+          </p>
         </div>
       ))}
     </div>
   );
 }
 
-// 4. Task Card
+// 4. Task list card
 export function TaskListCard({
   tasks,
   onToggleTask,
@@ -205,68 +111,40 @@ export function TaskListCard({
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
 }) {
+  const pending = tasks.filter((t) => !t.completed).length;
   return (
-    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Study Plan Tasks ({tasks.filter((t) => !t.completed).length} pending)
-        </span>
-      </div>
-
-      <div className="space-y-2">
-        {tasks.length === 0 ? (
-          <p className="text-xs text-slate-500 py-2">No active tasks. Say &quot;Add Java practice tomorrow&quot; to add one.</p>
-        ) : (
-          tasks.map((task) => (
-            <div
-              key={task.id}
-              className={`flex items-center justify-between gap-3 rounded-lg border p-2.5 text-xs transition ${
-                task.completed
-                  ? "border-slate-800 bg-slate-950/40 text-slate-500"
-                  : "border-slate-200 bg-slate-50 text-slate-700"
-              }`}
-            >
-              <div className="flex items-center gap-2.5 overflow-hidden">
+    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4 text-slate-900">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Study tasks ({pending} pending)</p>
+      {tasks.length === 0 ? (
+        <p className="py-2 text-xs text-slate-500">No tasks yet. Say &quot;Add Java practice tomorrow&quot; to create one.</p>
+      ) : (
+        <ul className="space-y-2">
+          {tasks.map((task) => (
+            <li key={task.id} className={`flex items-center justify-between gap-3 rounded-lg border p-2.5 text-xs ${task.completed ? "border-slate-100 bg-slate-50" : "border-slate-200 bg-white"}`}>
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                 <input
                   type="checkbox"
                   checked={task.completed}
                   onChange={() => onToggleTask(task.id)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-700 text-indigo-600 focus:ring-indigo-500"
+                  className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                 />
-                <div className="overflow-hidden">
-                  <p
-                    className={`truncate font-medium ${
-                      task.completed ? "line-through text-slate-500" : "text-slate-900"
-                    }`}
-                  >
-                    {task.text}
-                  </p>
-                  <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400">
-                    {task.topic && <span>{task.topic}</span>}
-                    {task.dueDate && <span>· {task.dueDate}</span>}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onDeleteTask(task.id)}
-                className="text-slate-500 hover:text-red-400 transition"
-                title="Delete task"
-              >
-                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                  />
+                <span className="min-w-0">
+                  <span className={`block truncate text-sm font-medium ${task.completed ? "text-slate-400 line-through" : "text-slate-900"}`}>{task.text}</span>
+                  <span className="text-[11px] text-slate-500">
+                    {task.topic}
+                    {task.dueDate ? ` · ${task.dueDate}` : ""}
+                  </span>
+                </span>
+              </label>
+              <button type="button" onClick={() => onDeleteTask(task.id)} aria-label={`Delete task: ${task.text}`} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                 </svg>
               </button>
-            </div>
-          ))
-        )}
-      </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

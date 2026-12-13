@@ -1,4 +1,6 @@
 export interface StudyStats {
+  /** true when the numbers are sample data because the backend is unreachable */
+  isDemo?: boolean;
   solved: number;
   total: number;
   streak: number;
@@ -27,7 +29,9 @@ export interface FocusSessionState {
   totalSeconds: number;
 }
 
+/** Sample data shown only when the backend is offline. Always flagged with isDemo. */
 export const DEFAULT_STUDY_DATA: StudyStats = {
+  isDemo: true,
   solved: 40,
   total: 44,
   streak: 5,
@@ -79,7 +83,8 @@ export function getLocalTasks(): StudyTask[] {
   try {
     const data = localStorage.getItem(TASKS_STORAGE_KEY);
     if (data) {
-      return JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.error("Failed to load tasks from localStorage", e);
@@ -141,4 +146,36 @@ export function deleteLocalTask(id: string): StudyTask[] {
   const updated = tasks.filter((t) => t.id !== id);
   saveLocalTasks(updated);
   return updated;
+}
+
+// ---- Focus-time log (so "Focus Time" in the progress card is real) ----------
+const FOCUS_KEY = "studymate_focus_minutes";
+
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function readFocusLog(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(FOCUS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function getFocusMinutesToday(): number {
+  return readFocusLog()[todayKey()] || 0;
+}
+
+export function logFocusMinutes(minutes: number): number {
+  const log = readFocusLog();
+  const key = todayKey();
+  log[key] = (log[key] || 0) + Math.max(0, Math.round(minutes));
+  try {
+    localStorage.setItem(FOCUS_KEY, JSON.stringify(log));
+  } catch {
+    /* storage unavailable (private mode) - ignore */
+  }
+  return log[key];
 }

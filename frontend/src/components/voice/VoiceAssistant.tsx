@@ -4,8 +4,9 @@ import {
   DEFAULT_STUDY_DATA,
   addLocalTask,
   deleteLocalTask,
+  getFocusMinutesToday,
   getLocalTasks,
-  saveLocalTasks,
+  logFocusMinutes,
   toggleLocalTask,
   type FocusSessionState,
   type StudyStats,
@@ -13,6 +14,8 @@ import {
 } from "../../data/studyData";
 import { recognizeIntent } from "../../services/intentRouter";
 import { voiceService } from "../../services/voiceService";
+import { computeStreak, countSolvedToday, strongTopics } from "../../utils/stats";
+import type { Problem, RecommendResponse, Stats } from "../../api/client";
 import {
   ProgressCard,
   RecommendationCard,
@@ -22,6 +25,8 @@ import {
 import FocusTimer from "./FocusTimer";
 import QuickCommands from "./QuickCommands";
 import VoiceOrb, { type AssistantState } from "./VoiceOrb";
+
+const nowLabel = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export interface ConversationMessage {
   id: string;
@@ -34,9 +39,9 @@ export interface ConversationMessage {
 }
 
 interface VoiceAssistantProps {
-  serverStats?: any;
-  serverProblems?: any[];
-  serverRecs?: any;
+  serverStats?: Stats | null;
+  serverProblems?: Problem[];
+  serverRecs?: RecommendResponse | null;
   onOpenDashboard?: () => void;
 }
 
@@ -52,6 +57,7 @@ export default function VoiceAssistant({
   const [isListening, setIsListening] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
+  const [focusToday, setFocusToday] = useState(() => getFocusMinutesToday());
 
   // Focus Session State
   const [focusSession, setFocusSession] = useState<FocusSessionState>({
@@ -71,13 +77,23 @@ export default function VoiceAssistant({
     {
       id: "welcome-1",
       sender: "assistant",
-      text: "Hello! I'm StudyMate Voice, your conversational study assistant. How can I help with your LeetCode goals today? You can ask about your study plan, check your progress, or start a focus session.",
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      text: "Hi! I'm your StudyMate assistant. Ask about your study plan, check your progress, get problem recommendations, add study tasks, or start a focus session. You can type, or tap the mic to talk.",
+      timestamp: nowLabel(),
       actionCard: "NONE",
     },
   ]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const replyTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (replyTimer.current) window.clearTimeout(replyTimer.current);
+      voiceService.stopListening();
+      voiceService.stopSpeaking();
+    },
+    []
+  );
 
   useEffect(() => {
     setTasks(getLocalTasks());
@@ -87,30 +103,23 @@ export default function VoiceAssistant({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, assistantState]);
 
-  // Merge server stats with default data if needed
+  // Real numbers from the backend when available; clearly-flagged sample data otherwise.
   const getAggregatedStats = useCallback((): StudyStats => {
-    if (serverStats && (serverStats.solved_count !== undefined || serverStats.total_problems !== undefined)) {
-      const weak = serverRecs?.weak_topics?.map((w: any) => w.topic) ||
-        serverStats.weak_topics?.map((w: any) => w.topic) ||
-        DEFAULT_STUDY_DATA.weakTopics;
-      const topicDist = serverStats.topic_distribution || {};
-      const strong = Object.keys(topicDist).length > 0
-        ? Object.keys(topicDist).slice(0, 3)
-        : DEFAULT_STUDY_DATA.strongTopics;
-
-      return {
-        solved: serverStats.solved_count ?? DEFAULT_STUDY_DATA.solved,
-        total: serverStats.total_problems ?? DEFAULT_STUDY_DATA.total,
-        streak: DEFAULT_STUDY_DATA.streak,
-        weakTopics: weak.length ? weak : DEFAULT_STUDY_DATA.weakTopics,
-        strongTopics: strong.length ? strong : DEFAULT_STUDY_DATA.strongTopics,
-        todaySolved: 3,
-        focusMinutes: DEFAULT_STUDY_DATA.focusMinutes,
-        averageSolveTime: serverStats.average_solve_time ?? DEFAULT_STUDY_DATA.averageSolveTime,
-      };
-    }
-    return DEFAULT_STUDY_DATA;
-  }, [serverStats, serverRecs]);
+    if (!serverStats) return DEFAULT_STUDY_DATA;
+    const problems = serverProblems ?? [];
+    const weak =
+      serverRecs?.weak_topics?.map((w) => w.topic) ?? serverStats.weak_topics?.map((w) => w.topic) ?? [];
+    return {
+      solved: serverStats.solved_count,
+      total: serverStats.total_problems,
+      streak: computeStreak(problems),
+      weakTopics: weak,
+      strongTopics: strongTopics(problems),
+      todaySolved: countSolvedToday(problems),
+      focusMinutes: focusToday,
+      averageSolveTime: serverStats.average_solve_time ?? 0,
+    };
+  }, [serverStats, serverProblems, serverRecs, focusToday]);
 
   // Session Handlers
   const handleStartSession = useCallback((topic = "Dynamic Programming", minutes = 45) => {
@@ -124,6 +133,9 @@ export default function VoiceAssistant({
     });
   }, []);
 
+  const focusRef = useRef(focusSession);
+  focusRef.current = focusSession;
+
   const handlePauseSession = useCallback(() => {
     setFocusSession((prev) => ({ ...prev, isPaused: true }));
   }, []);
@@ -133,21 +145,35 @@ export default function VoiceAssistant({
   }, []);
 
   const handleFinishSession = useCallback((elapsedMinutes: number) => {
-    setFocusSession((prev) => ({
+    setFocusSession((prev) => ({ ...prev, isActive: false, isPaused: false }));
+    setFocusToday(logFocusMinutes(elapsedMinutes));
+    setMessages((prev) => [
       ...prev,
-      isActive: false,
-      isPaused: false,
-    }));
-
-    const completionMsg: ConversationMessage = {
-      id: `msg-${Date.now()}`,
-      sender: "assistant",
-      text: `Focus session completed! Great work on ${elapsedMinutes} minute(s) of focused practice. I've logged this to your daily study progress.`,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      actionCard: "PROGRESS",
-    };
-    setMessages((prev) => [...prev, completionMsg]);
+      {
+        id: `msg-${Date.now()}`,
+        sender: "assistant",
+        text: `Focus session complete! ${elapsedMinutes} minute(s) of focused practice logged for today.`,
+        timestamp: nowLabel(),
+        actionCard: "PROGRESS",
+      },
+    ]);
   }, []);
+
+  // The countdown lives here (not in FocusTimer) so voice commands see real elapsed time.
+  useEffect(() => {
+    if (!focusSession.isActive || focusSession.isPaused) return;
+    const id = window.setInterval(() => {
+      setFocusSession((prev) => (prev.remainingSeconds > 0 ? { ...prev, remainingSeconds: prev.remainingSeconds - 1 } : prev));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [focusSession.isActive, focusSession.isPaused]);
+
+  useEffect(() => {
+    if (focusSession.isActive && focusSession.remainingSeconds === 0) {
+      voiceService.speak("Your focus session is complete. Nice work!");
+      handleFinishSession(Math.round(focusSession.totalSeconds / 60));
+    }
+  }, [focusSession.isActive, focusSession.remainingSeconds, focusSession.totalSeconds, handleFinishSession]);
 
   // Task Handlers
   const handleToggleTask = (id: string) => {
@@ -174,14 +200,16 @@ export default function VoiceAssistant({
         id: `user-${Date.now()}`,
         sender: "user",
         text: trimmed,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        timestamp: nowLabel(),
       };
 
       setMessages((prev) => [...prev, userMsg]);
       setAssistantState("THINKING");
 
       // Short delay for realistic assistant feel
-      setTimeout(() => {
+      if (replyTimer.current) window.clearTimeout(replyTimer.current);
+      replyTimer.current = window.setTimeout(() => {
+        const focusSession = focusRef.current;
         const recognized = recognizeIntent(trimmed);
         const stats = getAggregatedStats();
         let replyText = "";
@@ -215,7 +243,7 @@ export default function VoiceAssistant({
             cardData = {
               problems:
                 serverRecs?.recommendations && serverRecs.recommendations.length > 0
-                  ? serverRecs.recommendations.map((r: any) => ({
+                  ? serverRecs.recommendations.map((r) => ({
                       problem: r.problem,
                       topic: r.topic,
                       difficulty: r.difficulty,
@@ -297,7 +325,7 @@ export default function VoiceAssistant({
           id: `assistant-${Date.now()}`,
           sender: "assistant",
           text: replyText,
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          timestamp: nowLabel(),
           intent: recognized.intent,
           actionCard,
           cardData,
@@ -314,7 +342,6 @@ export default function VoiceAssistant({
     },
     [
       getAggregatedStats,
-      focusSession,
       serverRecs,
       handleStartSession,
       handlePauseSession,
@@ -352,9 +379,7 @@ export default function VoiceAssistant({
       },
       onEnd: () => {
         setIsListening(false);
-        if (assistantState === "LISTENING") {
-          setAssistantState("IDLE");
-        }
+        setAssistantState((s) => (s === "LISTENING" ? "IDLE" : s));
       },
     });
 
@@ -380,33 +405,28 @@ export default function VoiceAssistant({
 
   return (
     <div className="space-y-6">
-      {/* Hackathon Simulation Badge */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
         <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="font-semibold text-slate-900">
-            StudyMate Voice
-          </span>
-          <span className="text-indigo-300/80">
-            · Your conversational study companion
-          </span>
+          <span className="flex h-2 w-2 rounded-full bg-brand-500 animate-pulse" aria-hidden />
+          <span className="font-semibold text-slate-900">StudyMate Voice</span>
+          <span className="text-slate-500">· Your conversational study companion</span>
         </div>
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={toggleMute}
-            className="flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs text-indigo-800 transition hover:bg-indigo-100"
+            className="btn !px-2.5 !py-1 !text-xs"
             title={isMuted ? "Unmute speech audio" : "Mute speech audio"}
           >
-            {isMuted ? "🔇 Voice Muted" : "🔊 Voice Audio Active"}
+            {isMuted ? "🔇 Voice muted" : "🔊 Voice on"}
           </button>
           {onOpenDashboard && (
             <button
               type="button"
               onClick={onOpenDashboard}
-              className="text-xs font-medium text-indigo-700 underline hover:text-indigo-900 transition"
+              className="text-xs font-medium text-brand-700 underline hover:text-brand-900"
             >
-              Open Dashboard →
+              Open dashboard →
             </button>
           )}
         </div>
@@ -423,7 +443,7 @@ export default function VoiceAssistant({
       )}
 
       {/* Assistant Voice Orb Hero */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="card">
         <VoiceOrb
           state={assistantState}
           onToggleListening={toggleListening}
@@ -432,14 +452,14 @@ export default function VoiceAssistant({
 
         {/* Live Speech Transcript */}
         {transcript && (
-          <div className="mt-3 rounded-lg border border-sky-500/30 bg-sky-950/30 px-4 py-2 text-center text-sm text-sky-200 animate-pulse">
+          <div className="alert alert-info mt-3 justify-center animate-pulse">
             &ldquo;{transcript}&rdquo;
           </div>
         )}
 
         {/* Speech Error Banner (Graceful Fallback) */}
         {speechError && (
-          <div className="mt-3 rounded-lg border border-amber-800/60 bg-amber-950/40 p-3 text-center text-xs text-amber-200">
+          <div className="alert alert-warn mt-3 justify-center text-xs" role="alert">
             {speechError}
           </div>
         )}
@@ -451,14 +471,14 @@ export default function VoiceAssistant({
         />
       </div>
 
-      {/* Conversational Stream & Message List */}
+      {/* Conversation & Message List */}
       <section
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-        aria-label="Conversation with StudyMate Voice"
+        className="card"
+        aria-label="Conversation with StudyMate"
       >
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Conversational Stream
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">
+            Conversation
           </h2>
           <span className="text-xs text-slate-500">
             {messages.length} message{messages.length === 1 ? "" : "s"}
@@ -478,13 +498,13 @@ export default function VoiceAssistant({
                 <span className="text-[11px] font-medium text-slate-400">
                   {msg.sender === "user" ? "You" : "StudyMate"}
                 </span>
-                <span className="text-[10px] text-slate-500">{msg.timestamp}</span>
+                <span className="text-[10px] text-slate-400">{msg.timestamp}</span>
               </div>
 
               <div
-                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-md ${
+                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
                   msg.sender === "user"
-                    ? "bg-indigo-600 text-white rounded-br-none"
+                    ? "bg-brand-600 text-white rounded-br-none"
                     : "border border-slate-200 bg-slate-50 text-slate-900 rounded-bl-none"
                 }`}
               >
@@ -528,11 +548,11 @@ export default function VoiceAssistant({
               <div className="flex items-center gap-2 mb-1 px-1">
                 <span className="text-[11px] font-medium text-slate-400">StudyMate</span>
               </div>
-              <div className="rounded-2xl border border-slate-700/80 bg-slate-800/90 px-4 py-3 text-slate-400 rounded-bl-none">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 rounded-bl-none">
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 animate-bounce rounded-full bg-indigo-400" />
-                  <span className="h-2 w-2 animate-bounce rounded-full bg-indigo-400 [animation-delay:0.2s]" />
-                  <span className="h-2 w-2 animate-bounce rounded-full bg-indigo-400 [animation-delay:0.4s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-brand-500" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-brand-500 [animation-delay:0.2s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-brand-500 [animation-delay:0.4s]" />
                 </div>
               </div>
             </div>
@@ -550,7 +570,7 @@ export default function VoiceAssistant({
               onChange={(e) => setInputMessage(e.target.value)}
               placeholder="Ask anything (e.g. 'What should I study today?', 'Start session')..."
               aria-label="Ask StudyMate Voice"
-              className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              className="input !py-3"
             />
           </div>
 
@@ -558,10 +578,8 @@ export default function VoiceAssistant({
             type="button"
             onClick={toggleListening}
             aria-label={isListening ? "Stop voice listening" : "Start voice listening"}
-            className={`flex items-center justify-center rounded-xl px-4 py-3 text-white transition ${
-              isListening
-                ? "bg-red-600 animate-pulse hover:bg-red-700 shadow-lg shadow-red-600/30"
-                : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300"
+            className={`btn !px-4 !py-3 ${
+              isListening ? "!border-red-600 !bg-red-600 !text-white animate-pulse hover:!bg-red-700" : ""
             }`}
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -577,7 +595,7 @@ export default function VoiceAssistant({
           <button
             type="submit"
             disabled={!inputMessage.trim()}
-            className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-40 transition"
+            className="btn btn-primary !px-5"
           >
             <span>Send</span>
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

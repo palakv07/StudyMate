@@ -22,6 +22,44 @@ export interface RecognizedIntent {
   };
 }
 
+const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Word-boundary match that also works for terms like "C++" (where \b would not). */
+function hasTerm(text: string, term: string): boolean {
+  return new RegExp(`(^|[^a-z0-9])${escapeRegExp(term.toLowerCase())}($|[^a-z0-9+])`, "i").test(text);
+}
+
+const TOPIC_ALIASES: Array<[string, string]> = [
+  ["dynamic programming", "Dynamic Programming"],
+  ["dp", "Dynamic Programming"],
+  ["binary search", "Binary Search"],
+  ["two pointers", "Two Pointers"],
+  ["sliding window", "Sliding Window"],
+  ["graph", "Graph"],
+  ["graphs", "Graph"],
+  ["tree", "Trees"],
+  ["trees", "Trees"],
+  ["array", "Arrays"],
+  ["arrays", "Arrays"],
+  ["bit manipulation", "Bit Manipulation"],
+  ["stack", "Stack"],
+  ["queue", "Queue"],
+  ["heap", "Heap"],
+  ["java", "Java"],
+  ["python", "Python"],
+  ["c++", "C++"],
+  ["sql", "SQL"],
+  ["system design", "System Design"],
+];
+
+function detectTopic(text: string): string | undefined {
+  const lower = text.toLowerCase();
+  for (const [alias, canonical] of TOPIC_ALIASES) {
+    if (hasTerm(lower, alias)) return canonical;
+  }
+  return undefined;
+}
+
 export function recognizeIntent(query: string): RecognizedIntent {
   const trimmed = query.trim();
   const lower = trimmed.toLowerCase();
@@ -61,32 +99,7 @@ export function recognizeIntent(query: string): RecognizedIntent {
       taskText = taskText.replace(/next week/i, "").trim();
     }
 
-    // Identify topic if present
-    let matchedTopic: string | undefined;
-    const knownTopics = [
-      "Dynamic Programming",
-      "DP",
-      "Binary Search",
-      "Two Pointers",
-      "Graph",
-      "Trees",
-      "Arrays",
-      "Bit Manipulation",
-      "Stack",
-      "Queue",
-      "Heap",
-      "Java",
-      "Python",
-      "C++",
-      "SQL",
-      "System Design",
-    ];
-    for (const t of knownTopics) {
-      if (new RegExp(`\\b${t}\\b`, "i").test(trimmed)) {
-        matchedTopic = t === "DP" ? "Dynamic Programming" : t;
-        break;
-      }
-    }
+    const matchedTopic = detectTopic(trimmed);
 
     return {
       intent: "ADD_TASK",
@@ -143,8 +156,7 @@ export function recognizeIntent(query: string): RecognizedIntent {
       lower.includes("study") ||
       lower.includes("focus") ||
       lower.includes("timer") ||
-      lower.includes("min") ||
-      lower.includes("minute"))
+      /\d+\s*(?:min|minute)/.test(lower))
   ) {
     let duration = 45;
     const minMatch = lower.match(/(\d+)\s*(?:min|minute)/);
@@ -152,12 +164,7 @@ export function recognizeIntent(query: string): RecognizedIntent {
       duration = parseInt(minMatch[1], 10);
     }
 
-    let topic = "Dynamic Programming";
-    if (lower.includes("binary search")) topic = "Binary Search";
-    else if (lower.includes("graph")) topic = "Graph";
-    else if (lower.includes("tree")) topic = "Trees";
-    else if (lower.includes("array")) topic = "Arrays";
-    else if (lower.includes("bit")) topic = "Bit Manipulation";
+    const topic = detectTopic(trimmed);
 
     return {
       intent: "START_SESSION",

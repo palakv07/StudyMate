@@ -19,7 +19,7 @@ Built for learners and hackathons: no Docker required, no paid platforms require
 
 ### 1. Open the project
 
-Open `d:/mystudymate` in VS Code or your editor.
+Clone the repo and open it in your editor.
 
 ### 2. Configure environment variables
 
@@ -57,11 +57,10 @@ Run the launcher:
 start_project.bat
 ```
 
-This will:
+On macOS/Linux use `./start_project.sh` instead. Either launcher will:
 
 - create a Python virtual environment
 - install backend dependencies
-- download Coral into `backend/coral/`
 - start the backend on `http://127.0.0.1:8000`
 - start the frontend on `http://127.0.0.1:5173`
 
@@ -238,3 +237,37 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ## License
 
 MIT License — free to use for learning, hackathons, and personal projects.
+
+
+---
+
+## Running the tests
+
+```bash
+cd backend
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest -q          # offline: no Google/Notion/Gemini credentials needed
+
+cd ../frontend
+npm ci && npm run build      # type-checks and builds
+```
+
+The same checks run on every pull request via GitHub Actions (`.github/workflows/ci.yml`).
+
+## Deploying to Render
+
+`render.yaml` defines a backend web service and a static frontend. In the Render dashboard set:
+
+| Variable | Notes |
+|----------|-------|
+| `GOOGLE_CREDENTIALS_JSON` | The whole service-account JSON pasted on **one line** (Render can't hold a `credentials.json` file) |
+| `GOOGLE_SHEET_ID` | Recommended; the long id from the sheet URL |
+| `GEMINI_API_KEY`, `NOTION_*` | Optional |
+| `BACKEND_URL` | Public URL of the backend, only needed for Google Calendar |
+| `GOOGLE_OAUTH_CLIENT_JSON` | OAuth client JSON on one line, only needed for Google Calendar |
+
+For Calendar, add `<BACKEND_URL>/calendar/oauth2callback` as an authorised redirect URI in Google Cloud.
+Note: on Render's free plan the disk is ephemeral and the service sleeps when idle, so the calendar
+connection is lost on restart and the first request after idle can take ~50 seconds.
+
+`frontend/.env.development` points at the local backend. `frontend/.env.production` points at your deployed one.

@@ -5,29 +5,42 @@ services:
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
-      - key: NOTION_API_KEY
-        sync: false
-      - key: NOTION_DATABASE_ID
-        sync: false
-      - key: GOOGLE_CREDENTIALS_PATH
-        value: credentials.json
+      - key: PYTHON_VERSION
+        value: "3.12.3"
       - key: GOOGLE_SHEET_NAME
         value: "AI StudyMate LeetCode Progress"
       - key: GOOGLE_SHEET_ID
         sync: false
+      # Paste the entire service-account JSON (one line). Render has no file upload for secrets.
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: OAUTHLIB_INSECURE_TRANSPORT
-        value: "1"
+      - key: NOTION_API_KEY
+        sync: false
+      - key: NOTION_DATABASE_ID
+        sync: false
+      - key: NOTION_DATA_SOURCE_ID
+        sync: false
+      # Optional Google Calendar. BACKEND_URL = this service's public URL.
+      - key: BACKEND_URL
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_JSON
+        sync: false
+      # Optional: comma-separated frontend origins to allow (default "*")
+      - key: CORS_ORIGINS
+        value: "*"
 
   - type: web
     name: studymate-frontend
     runtime: static
     rootDir: frontend
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     staticPublishPath: dist
     envVars:
+      # `host` has no scheme; the frontend's API client adds https:// automatically.
       - key: VITE_API_URL
         fromService:
           name: studymate-backend
