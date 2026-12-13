@@ -15,6 +15,27 @@ export interface VoiceRecognitionOptions {
   onStart?: () => void;
 }
 
+function recognitionErrorMessage(code: string): string {
+  switch (code) {
+    case "not-allowed":
+    case "permission-denied":
+    case "service-not-allowed":
+      return "Microphone or speech recognition access was blocked. Allow microphone access for this site in your browser settings, then reload. You can also type your command.";
+    case "audio-capture":
+      return "No microphone was found. Connect or enable a microphone, then try again. You can also type your command.";
+    case "no-speech":
+      return "No speech was detected. Check that your microphone is working and try again.";
+    case "network":
+      return "Your browser's speech-recognition service could not connect. This is separate from the StudyMate backend. Check your internet connection, try Chrome or Edge, and use the text box in the meantime.";
+    case "language-not-supported":
+      return "Speech recognition does not support the selected language in this browser.";
+    case "aborted":
+      return "Speech recognition was stopped. Tap the microphone to try again.";
+    default:
+      return "Speech recognition is unavailable right now. You can still use the text box to send commands.";
+  }
+}
+
 export class VoiceService {
   private recognition: any = null;
   private isListening = false;
@@ -51,7 +72,7 @@ export class VoiceService {
 
   public startListening(options: VoiceRecognitionOptions): boolean {
     if (!this.isSpeechSupported()) {
-      options.onError("Speech recognition is not supported in this browser. Please use text input.");
+      options.onError("Speech recognition is not supported in this browser. Try the latest Chrome or Edge, or type your command.");
       return false;
     }
 
@@ -85,20 +106,12 @@ export class VoiceService {
         }
 
         const currentText = final || interim;
-        options.onResult(currentText, !!final);
+        if (currentText) options.onResult(currentText, !!final);
       };
 
       this.recognition.onerror = (event: any) => {
         this.isListening = false;
-        let message = "Speech recognition error";
-        if (event.error === "not-allowed" || event.error === "permission-denied") {
-          message = "Microphone access was denied. You can continue typing commands.";
-        } else if (event.error === "no-speech") {
-          message = "No speech was detected. Tap the mic to try again.";
-        } else if (event.error === "network") {
-          message = "Network error during speech recognition.";
-        }
-        options.onError(message);
+        options.onError(recognitionErrorMessage(String(event.error || "")));
       };
 
       this.recognition.onend = () => {
@@ -110,7 +123,9 @@ export class VoiceService {
       return true;
     } catch (err: any) {
       this.isListening = false;
-      options.onError(err.message || "Failed to start listening");
+      options.onError(err?.name === "NotAllowedError"
+        ? recognitionErrorMessage("not-allowed")
+        : err?.message || "Could not start speech recognition. Try again or type your command.");
       return false;
     }
   }
@@ -150,7 +165,7 @@ export class VoiceService {
     try {
       window.speechSynthesis.cancel();
       // Clean markdown symbols or asterisks before speaking
-      const cleanText = text.replace(/[*_#`[\]()]/g, "").trim();
+      const cleanText = text.replace(/[*_#`[\\]()]/g, "").trim();
       const utterance = new SpeechSynthesisUtterance(cleanText);
       utterance.rate = 1.0;
       utterance.pitch = 1.0;
